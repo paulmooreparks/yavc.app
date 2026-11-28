@@ -81,6 +81,12 @@ async function text(page) { return (await action(page, 'docs', 'document')).text
             await action(page, 'docs', 'view', { mode: 'preview' }); await page.locator('[data-ed-page] strong').filter({ hasText: 'works' }).waitFor();
             await page.evaluate(() => pudlHost.fs.writeText('~/Shortcodes/shared.md', '{{define:shared}}\nShared **changed**.\n{{/define}}\n'));
             await page.locator('[data-ed-page] strong').filter({ hasText: 'changed' }).waitFor();
+            /* Docs keeps its tabs as resources, and in that mode the workspace once read the shared file again only when the document
+               itself changed. The change above was drawn only if a refresh that opening the document had scheduled ran after it, which
+               WebKit on the hosted runner sometimes did not (pull requests 299 and 303). A second change has no such refresh to follow. */
+            phase = 'A second change to the shared definitions';
+            await page.evaluate(() => pudlHost.fs.writeText('~/Shortcodes/shared.md', '{{define:shared}}\nShared **again**.\n{{/define}}\n'));
+            await page.locator('[data-ed-page] strong').filter({ hasText: 'again' }).waitFor();
             phase = 'Completion and form disposal';
             await action(page, 'docs', 'new', { path: '~/completion.md', text: source + '\n{{ba' }); await action(page, 'docs', 'view', { mode: 'text' });
             await page.waitForFunction(() => window.yavcMacroTools && document.querySelector('.cm-editor'));

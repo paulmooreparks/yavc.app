@@ -2396,7 +2396,10 @@
         function onFsChange() {
             // Resource tabs retain their captured revision until an acknowledged save or explicit reopen.
             if (resources) return;
-            refreshStyles(true);
+            /* The stylesheet and the shared definitions are read through the
+               host, so a host that reports its own changes reads them again
+               itself (below, where the workspace starts). */
+            if (!(H.fs && H.fs.onChange)) { refreshStyles(true); }
             tabs.forEach(function (t, i) {
                 if (!t.path || t.readOnly) { return; }
                 var node = F.resolve(F.home(), t.path);
@@ -3300,10 +3303,15 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             /* A host that reports changes to files is also saying that the
                document's pictures may have changed or moved, a web root
                newly chosen say, so the pictures in view are asked for again
-               (content-workspace-contract.md). */
+               (content-workspace-contract.md). The document's stylesheet and
+               shared definitions are read through the same host, so they are
+               read again too. Resource tabs keep their own text until a save
+               or a reopen, but these files are not tabs, and Docs, whose tabs
+               are resources, once never followed a change to either. */
             if (H.fs && H.fs.onChange) {
                 var picturesAgain = null;
                 unwatchPictures = H.fs.onChange(function () {
+                    if (!destroyed) { refreshStyles(true); }
                     clearTimeout(picturesAgain);
                     picturesAgain = setTimeout(function () { if (!destroyed && current() && window.yavcMdEditor) window.yavcMdEditor.loadImages(root, picturesHost(), true); }, 150);
                 });
