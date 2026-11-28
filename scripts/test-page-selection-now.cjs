@@ -60,6 +60,18 @@ const source = '# Review sample\n\nSecond paragraph with other words.\n';
             await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2); await page.mouse.down();
             await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2, { steps: 10 }); await page.mouse.up();
             await page.waitForFunction(() => document.querySelectorAll('.ProseMirror .selectedCell').length === 4);
+            // WebKit on the hosted runner sometimes reported a text range inside the last cell a few milliseconds after mouseup, and the four
+            // cells became a text selection inside one of them (stress runs 46168354872 and 46172717808). The browser's selection is set to such a range here, with no new
+            // gesture, and the test waits until ProseMirror's own selectionchange handler, which was added first, has run.
+            phase = 'cell selection survives a late selection report';
+            await page.evaluate(() => new Promise(done => {
+                const cell = Array.from(document.querySelectorAll('.ProseMirror td')).find(n => n.textContent === 'four');
+                const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+                document.addEventListener('selectionchange', () => setTimeout(done, 0), { once: true });
+                getSelection().setBaseAndExtent(text, 0, text, 2);
+            }));
+            assert.equal(await page.locator('.ProseMirror .selectedCell').count(), 4);
+            phase = 'structural cell selection survives command synchronization';
             await page.evaluate(() => yavcMdEditor._page.selectionText());
             assert.equal(await page.locator('.ProseMirror .selectedCell').count(), 4);
             assert.equal(await page.evaluate(() => yavcMdEditor._page.run('merge-cells')), true);

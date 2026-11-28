@@ -1248,6 +1248,7 @@ var schemaCache = null;
           'Mod-z': PM.undo, 'Mod-y': PM.redo, 'Mod-Shift-z': PM.redo
         }),
         PM.keymap(PM.baseKeymap),
+        keepCellSelection(),
         PM.history(), PM.dropCursor(), PM.gapCursor(), PM.tableEditing(),
         // A block copied or split from another takes none of its place, so
         // only the original is written back as the text it came from.
@@ -2368,6 +2369,31 @@ var schemaCache = null;
        selection outside a table is replaced without a new pointer gesture. Inside a table the state remains authoritative after a redraw
        (decision 160); a fresh pointer selection can be read only in the document and cell where that gesture began. */
     var seenSelection = null, pointerSelection = null;
+    /* A selection of table cells stays until the next gesture. The table plugin keeps it while the mouse is down, and when the browser reports
+       its own selection after the button is up, ProseMirror built a text selection from that report. WebKit on the hosted runner reported a
+       range inside the last cell a few milliseconds after mouseup, so a drag across four cells ended as a text selection inside one of them. When
+       ProseMirror reads the browser's selection (createSelectionBetween, a documented prop) and no mousedown, touch or key has come since the
+       cells were selected, a range that lies inside the selected cells keeps them. */
+    var gestures = 0, cellsGesture = -1;
+    function keepCellSelection() {
+      function gesture() { gestures++; return false; }
+      return new PM.Plugin({
+        props: {
+          handleDOMEvents: { mousedown: gesture, touchstart: gesture, keydown: gesture },
+          createSelectionBetween: function (v, $anchor, $head) {
+            var cells = v.state.selection;
+            if (!(cells instanceof PM.CellSelection) || cellsGesture !== gestures) return null;
+            function inside(pos) { var found = false; cells.forEachCell(function (node, at) { if (pos > at && pos < at + node.nodeSize) found = true; }); return found; }
+            return inside($anchor.pos) && inside($head.pos) ? cells : null;
+          }
+        },
+        view: function () { return { update: function (v, prev) {
+          var now = v.state.selection;
+          if (!(now instanceof PM.CellSelection)) cellsGesture = -1;
+          else if (!now.eq(prev.selection)) cellsGesture = gestures;
+        } }; }
+      });
+    }
     function selectionCell(node) {
       var element = node && (node.nodeType === 1 ? node : node.parentElement);
       return element && element.closest('td, th');
