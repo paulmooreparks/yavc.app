@@ -34,7 +34,10 @@ async function checked(page,mode){await page.waitForFunction(mode=>document.quer
    await page.screenshot({path:path.join(evidence,engine+'-selector.png')});
    await page.locator('.yavc-command-toolbar [data-command="common-toolbar-customize"]').click();
    await page.getByLabel('Toolbar Commands',{exact:true}).selectOption({label:'View'});await page.getByRole('button',{name:'Remove from Toolbar',exact:true}).click();await page.getByRole('button',{name:'Apply',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.yavc-command-toolbar [data-command-choice="ed-view"]'));
-   await page.reload({waitUntil:'domcontentloaded'});await page.locator('.cm-editor').waitFor({state:'attached'});assert.equal(await selector(page).count(),0);
+   // The toolbar draws its defaults at once and the saved settings when they have loaded, and Customize is disabled until then, so the test waits for
+   // Customize to be enabled before it looks for the selector. It once looked as soon as the editor was attached and found the default (WebKit, pull request 308).
+   await page.reload({waitUntil:'domcontentloaded'});await page.locator('.cm-editor').waitFor({state:'attached'});
+   await page.waitForFunction(()=>{const b=document.querySelector('.yavc-command-toolbar [data-command="common-toolbar-customize"]');return b&&!b.disabled&&b.textContent.includes('Customize');});assert.equal(await selector(page).count(),0);
    await page.locator('.yavc-command-toolbar [data-command="common-toolbar-customize"]').click();await page.getByRole('button',{name:'Restore Defaults',exact:true}).click();await page.getByRole('button',{name:'Apply',exact:true}).click();await selector(page).waitFor();
    await page.setViewportSize({width:600,height:800});await page.screenshot({path:path.join(evidence,engine+'-narrow.png')});
    assert.equal(await page.locator('.yavc-command-toolbar').evaluate(n=>n.getBoundingClientRect().right>document.documentElement.clientWidth+1),false);
