@@ -1589,7 +1589,17 @@
             var m = hosted(await mdEngine()), K = await loadKit(), M = await K.macros(), prepared = await M.prepare(m, source, host);
             /* A shared definitions file that cannot be read is said once for each reason, and the document is drawn without it. */
             if (!destroyed && revision === macroRevision && current() === t) { if (prepared.problem && prepared.problem !== t.sharedCodesProblem) { window.yavcUtil.toast(prepared.problem, 'warn'); } t.sharedCodesProblem = prepared.problem || ''; }
-            if (!destroyed && revision === macroRevision && current() === t && view.state.doc.toString() === source) { macroContext = prepared.engine; macroOwner = t; sharedMacros = prepared.shared; }
+            /* Whichever reading is kept and finds the shared definitions of the
+               same document changed asks for the page to be drawn again. The
+               refresh that a change to the file starts used to decide this by
+               itself, comparing the text before and after its own reading, so
+               a Define action or a preview that read the file first left it
+               nothing to compare and the page kept the old definitions. */
+            if (!destroyed && revision === macroRevision && current() === t && view.state.doc.toString() === source) {
+                var sharedChanged = macroOwner === t && sharedMacros !== prepared.shared;
+                macroContext = prepared.engine; macroOwner = t; sharedMacros = prepared.shared;
+                if (sharedChanged) { setTimeout(function () { if (destroyed || current() !== t) { return; } if (pageActive()) { visual.api.textChanged(true); } else if (readsAsPreview()) { schedulePreview(); } }, 0); }
+            }
             return revision === macroRevision ? prepared.engine : m.withMacros(source, macroOwner === t ? sharedMacros : '');
         }
         async function editDefinitions() {
@@ -1934,10 +1944,8 @@
                 var front = m.front(text), path = ''; (front.entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
                 currentSharedStyle = path ? resolveReference(path, 'stylesheet') : '';
                 await documentStyles.update({ identity: t, inline: m.styles(text).map(function (block) { return block.css; }), stylesheet: currentSharedStyle, reload: reload === true });
-                var oldShared = sharedMacros; await documentEngine();
-                if (!destroyed && revision === styleRevision && oldShared !== sharedMacros) {
-                    if (pageActive()) { visual.api.textChanged(true); } else if (readsAsPreview()) { schedulePreview(); }
-                }
+                /* A change to the shared definitions is drawn by documentEngine. */
+                await documentEngine();
                 if (!destroyed && revision === styleRevision) { if (pagedView(viewMode)) { await configurePages(); if (visual.api) { visual.api.repaginate(); } if (previewPages) { previewPages.refresh(); } } commandsChanged(); }
             } catch (err) { if (!destroyed && revision === styleRevision) { say('Styles could not be applied: ' + err.message, true); } }
         }
@@ -2396,7 +2404,10 @@
         function onFsChange() {
             // Resource tabs retain their captured revision until an acknowledged save or explicit reopen.
             if (resources) return;
-            refreshStyles(true);
+            /* The stylesheet and the shared definitions are read through the
+               host, so a host that reports its own changes reads them again
+               itself (below, where the workspace starts). */
+            if (!(H.fs && H.fs.onChange)) { refreshStyles(true); }
             tabs.forEach(function (t, i) {
                 if (!t.path || t.readOnly) { return; }
                 var node = F.resolve(F.home(), t.path);
@@ -3300,10 +3311,15 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             /* A host that reports changes to files is also saying that the
                document's pictures may have changed or moved, a web root
                newly chosen say, so the pictures in view are asked for again
-               (content-workspace-contract.md). */
+               (content-workspace-contract.md). The document's stylesheet and
+               shared definitions are read through the same host, so they are
+               read again too. Resource tabs keep their own text until a save
+               or a reopen, but these files are not tabs, and Docs, whose tabs
+               are resources, once never followed a change to either. */
             if (H.fs && H.fs.onChange) {
                 var picturesAgain = null;
                 unwatchPictures = H.fs.onChange(function () {
+                    if (!destroyed) { refreshStyles(true); }
                     clearTimeout(picturesAgain);
                     picturesAgain = setTimeout(function () { if (!destroyed && current() && window.yavcMdEditor) window.yavcMdEditor.loadImages(root, picturesHost(), true); }, 150);
                 });

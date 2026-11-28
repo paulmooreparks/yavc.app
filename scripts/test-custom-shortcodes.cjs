@@ -81,6 +81,36 @@ async function text(page) { return (await action(page, 'docs', 'document')).text
             await action(page, 'docs', 'view', { mode: 'preview' }); await page.locator('[data-ed-page] strong').filter({ hasText: 'works' }).waitFor();
             await page.evaluate(() => pudlHost.fs.writeText('~/Shortcodes/shared.md', '{{define:shared}}\nShared **changed**.\n{{/define}}\n'));
             await page.locator('[data-ed-page] strong').filter({ hasText: 'changed' }).waitFor();
+            /* Docs keeps its tabs as resources, and in that mode the workspace once read the shared file again only when the document
+               itself changed. The change above was drawn only if a refresh that opening the document had scheduled ran after it, which
+               WebKit on the hosted runner sometimes did not (pull requests 299 and 303). A second change has no such refresh to follow. */
+            phase = 'A second change to the shared definitions';
+            await page.evaluate(() => pudlHost.fs.writeText('~/Shortcodes/shared.md', '{{define:shared}}\nShared **again**.\n{{/define}}\n'));
+            await page.locator('[data-ed-page] strong').filter({ hasText: 'again' }).waitFor();
+            /* Any reading of the shared file can be the first to see that it changed, and the page is drawn again whichever reading it is.
+               Here the reads of the shared file are held and let go one at a time, each after the one before has finished. The refresh that
+               the change starts reads first and the Define action second, and the refresh's read is let go first, so its result is out of
+               date and the action's is the one kept. The page used to keep the old definition in this order. */
+            phase = 'Shared definitions read first by another reading';
+            await page.evaluate(() => {
+                const files = pudlHost.fs, read = files.readText; window.realReadText = read; window.heldReads = [];
+                files.readText = function (path, options) {
+                    if (!/\/Shortcodes\/shared\.md$/.test(path)) { return read.call(files, path, options); }
+                    const real = read.call(files, path, options);
+                    return new Promise((resolve, reject) => { window.heldReads.push(() => real.then(resolve, reject)); });
+                };
+                window.letGo = async () => { await window.heldReads.shift()().catch(() => {}); await new Promise(next => setTimeout(next, 0)); };
+            });
+            await page.evaluate(() => pudlHost.fs.writeText('~/Shortcodes/shared.md', '{{define:shared}}\nShared **third**.\n{{/define}}\n'));
+            await page.waitForFunction(() => window.heldReads.length > 0);
+            const beforeDefine = await page.evaluate(() => window.heldReads.length);
+            await page.evaluate(() => { window.defined = pudlActions.run('yavc.docs/define@1', {}, { grant: 'all' }); return true; });
+            await page.waitForFunction(count => window.heldReads.length > count, beforeDefine);
+            const held = await page.evaluate(() => window.heldReads.length);
+            for (let i = 0; i < held; i++) { await page.evaluate(() => window.letGo()); }
+            assert.ok(JSON.stringify(await page.evaluate(() => window.defined)).includes('third'));
+            await page.evaluate(() => { pudlHost.fs.readText = window.realReadText; while (window.heldReads.length) { window.letGo(); } });
+            await page.locator('[data-ed-page] strong').filter({ hasText: 'third' }).waitFor();
             phase = 'Completion and form disposal';
             await action(page, 'docs', 'new', { path: '~/completion.md', text: source + '\n{{ba' }); await action(page, 'docs', 'view', { mode: 'text' });
             await page.waitForFunction(() => window.yavcMacroTools && document.querySelector('.cm-editor'));
