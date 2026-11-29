@@ -3,6 +3,10 @@ const assert=require('node:assert/strict'),pw=require('playwright'),fs=require('
 const dialogLayout=require('./dialog-layout.cjs');
 const port=process.env.YAVC_CHROME_TEST_PORT||'8442',out=path.join(os.tmpdir(),'yavc-content-dialog-evidence'+(process.env.YAVC_DIALOG_LARGE_TEXT==='1'?'-large':''));fs.mkdirSync(out,{recursive:true});
 const action=(p,app,name,input={})=>p.evaluate(({app,name,input})=>pudlActions.run('yavc.'+app+'/'+name+'@1',input,{grant:'all'}),{app,name,input});
+/* A D2 drawing selects on the release of a press that began inside its hit layer. While the drawing is drawn again (after a window resize, for
+   instance) the layer is out of the page, and canvas.js ignores a press made then, by design. So the test clicks, waits for the drawing to mark
+   the item selected, and clicks again only when a redraw took the press; three presses without a selection fail the test. */
+async function pick(p,target,selected){for(let i=0;i<3;i++){await p.locator(target).first().click({force:true});if(await p.waitForFunction(s=>!!document.querySelector(s),selected,{timeout:3000}).then(()=>true,()=>false))return;}throw new Error('the drawing never selected '+target);}
 const command=(p,id)=>p.evaluate(id=>{window.contentDialogCommand=pudlCommands.run(id,null,document.querySelector('[data-applet]'));},id);
 async function review(p,app,id,engine){
  const dialog=p.locator('dialog[open]').last();await dialog.waitFor();
@@ -36,8 +40,8 @@ async function review(p,app,id,engine){
     for(const id of ['cv-select-items','cv-connect','cv-resize','cv-reconnect-start','cv-reconnect-end','common-toolbar-customize']){phase=id;await action(p,app,'canvas-view',{op:'select',kind:id.includes('reconnect')?'edge':'node',key:id.includes('reconnect')?'ab':'a'});await command(p,id);results.push(await review(p,app,id,engine));}
     phase='canvas searchable selection';await action(p,app,'canvas-view',{op:'select',key:'a'});await command(p,'cv-select-items');let d=p.getByRole('dialog',{name:'Select Canvas Items',exact:true});await d.getByLabel('Find an Item',{exact:true}).fill('Second shape');const list=d.getByRole('listbox');await list.focus();await p.keyboard.press('Home');await p.keyboard.press('Space');assert.match(await d.locator('[data-selection-count]').innerText(),/2 selected/);await d.getByLabel('Find an Item',{exact:true}).fill('no match');assert.equal(await d.locator('[data-no-items]').isVisible(),true);await d.getByRole('button',{name:'Select',exact:true}).click();await d.waitFor({state:'hidden'});await command(p,'cv-select-items');d=p.getByRole('dialog',{name:'Select Canvas Items',exact:true});await d.waitFor();assert.equal(await d.locator('[data-item-row][aria-selected="true"]').count(),2);await d.getByRole('button',{name:'Cancel',exact:true}).click();
     phase='D2 forms';await action(p,app,'new',{kind:'d2'});await action(p,app,'set-text',{text:'a: First\nb: Second\nbox: Container\na -> b: Next\n'});await action(p,app,'view',{mode:'preview'});await action(p,app,'render');
-    for(const id of ['shape-label','shape-rename','shape-move-into']){phase=id;await p.locator('.dg-hit-shape').first().click({force:true});await command(p,id);results.push(await review(p,app,id,engine));}
-    phase='connection label';await p.locator('.dg-hit-line .dg-hit-wide').first().click({force:true});await command(p,'shape-label');results.push(await review(p,app,'connection-label',engine));
+    for(const id of ['shape-label','shape-rename','shape-move-into']){phase=id;await pick(p,'.dg-hit-shape','.dg-hit-shape.is-selected');await command(p,id);results.push(await review(p,app,id,engine));}
+    phase='connection label';await pick(p,'.dg-hit-line .dg-hit-wide','.dg-hit-line.is-selected');await command(p,'shape-label');results.push(await review(p,app,'connection-label',engine));
    }else{
     if(app==='docs')await action(p,app,'new',{path:'~/dialog-review.docs.md',text:'# Review\n\nEditable paragraph.\n'});
     else await action(p,app,'load',{text:'# Review\n\nEditable paragraph.\n\n---\n\n# Second\n\nOther paragraph.\n'});
