@@ -31,7 +31,7 @@ When you fix a problem that could come back, add a rule or a test that would hav
 
 ## The site tests
 
-The workflow `site tests` runs the tests listed in `scripts/site-tests.txt` in Chromium, Firefox and WebKit on every pull request and every push to main, each test against a fresh server (`node scripts/run-site-tests.mjs`, after building `yavc` and the two wasm engines). The same workflow runs the package tests in the three browsers. When you repair a test that is not listed, add it to that file in the same pull request.
+The workflow `site tests` runs the tests listed in `scripts/site-tests.txt`, each test against a fresh server (`node scripts/run-site-tests.mjs`, after building `yavc` and the two wasm engines), and the package tests. A pull request runs them in Chromium only. The nightly run and a run started by hand run Chromium, Firefox and WebKit. Before a tag, start a three-browser run on main with `gh workflow run site-tests.yml --ref main` and tag only from a green run. The push to main skips the tests when a pull request run already passed on the same tree (DESIGN.md decision 215). When you repair a test that is not listed, add it to that file in the same pull request.
 
 ### The verification gate
 
