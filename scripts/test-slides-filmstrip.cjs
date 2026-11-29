@@ -60,6 +60,22 @@ async function stable(page, label, receipt) {
             await action('save', { path: '~/filmstrip.slides.md' });
             await page.reload(); await page.locator('.deck-thumb').first().waitFor();
             await stable(page, 'reload at former oscillation height', receipt);
+            /* Slides opens a deck only once the kit's stylesheet has loaded, so the page is not changed while that sheet is still
+               loading. In WebKit such changes made a ResizeObserver report a layout other than the one the page then measured, and the
+               toolbar test saw "ResizeObserver loop completed with undelivered notifications". The sheet is held back here, and the
+               saved deck's slides must not appear before it has loaded. */
+            await page.addInitScript(() => {
+                new MutationObserver((records, observer) => {
+                    const film = document.querySelector('.deck-film');
+                    if (!film || film.querySelectorAll('.deck-thumb').length !== 16) { return; }
+                    const link = document.querySelector('link[data-md-styles-ui]'); window.deckDrawnWithSheet = !!(link && link.sheet); observer.disconnect();
+                }).observe(document, { childList: true, subtree: true });
+            });
+            const kitSheet = '**/applets/md-editor/styles.css*';
+            await page.route(kitSheet, async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue(); });
+            await page.reload(); await page.waitForFunction(() => window.deckDrawnWithSheet !== undefined);
+            assert.equal(await page.evaluate(() => window.deckDrawnWithSheet), true, 'The deck was drawn while the kit stylesheet was still loading');
+            await page.unroute(kitSheet);
             await page.goto(`http://localhost:${port}/?open=slides&top=slides`);
             await page.locator('.win[data-win="slides"] .yavc-command-toolbar').waitFor();
             await action('load', { text: Array.from({ length: 16 }, (_, i) => '# Slide ' + (i + 1)).join('\n\n---\n\n') });
