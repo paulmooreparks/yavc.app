@@ -1,5 +1,7 @@
 /* Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0 */
-/* Continuous tile motion and fixed simulation steps, independent of rendering. */
+/* Continuous tile motion and fixed simulation steps, independent of rendering.
+   Pantry Raid bundles it in front of pantry.js (applet.json), where it is
+   window.splash.gridMotion; under Node it is the module's exports. */
 (function (host) {
     'use strict';
     function create(columns, directions) {
@@ -50,5 +52,5 @@
     }
     var api = { create: create, timer: timer };
     if (typeof module === 'object' && module.exports) { module.exports = api; }
-    else { host.yavcPantryMotion = api; }
+    else { host.splash = host.splash || {}; host.splash.gridMotion = api; }
 })(typeof window === 'object' ? window : globalThis);
