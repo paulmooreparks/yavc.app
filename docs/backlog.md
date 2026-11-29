@@ -79,3 +79,7 @@ On 28 November about a hundred jobs were queued at once, and four tests each fai
 | `test-document-layout-cycle.cjs` | 302 | Package test: a table's columns differ after an edit and its undo | The open item above, "WebKit lays out one table of the synthetic note in more than one way" |
 
 *Note.* `test-document-typing-stability.cjs` failed in the same runs and is repaired by pull request 303.
+
+## Chromium failure of test-content-dialogs.cjs in a local run, Diagrams rename (2026-11-29)
+
+On the branch that moves the stylesheet key (no Diagrams file changed), a local Chromium run on Windows failed at line 51 in the `shape-rename` step: no dialog opened within 20 s. The failure screenshot shows no shape selected, so the rename command had nothing to rename. The step before it ends by setting the viewport from 360 back to 1200 pixels, and the step then force-clicks the first `.dg-hit-shape` at once. My reading, not yet shown by a log, is that the click landed before Diagrams had drawn its hit shapes again for the new size. The same test passed in Chromium on the hosted run of pull request 318. Next: wait for the drawing to settle and the selection to be made before running the command, and confirm with a stress run if the hosted runner ever shows it.

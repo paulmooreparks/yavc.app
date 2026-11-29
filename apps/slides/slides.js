@@ -1766,7 +1766,7 @@
                 cmd('deck-stylesheet', 'Stylesheet File…', 'file', function () {
                     askText('Deck Stylesheet', 'Stylesheet File', function () { return deck.front.stylesheet || ''; },false,{browse:true,accept:'.css',maxBytes:256*1024,help:'Leave empty to use the deck theme.'}).then(function (v) { if (v != null) { setFront('stylesheet', v.trim()); } });
                 }),
-                cmd('deck-style-block', 'Edit Style Blocks…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+F' }),
+                cmd('deck-style-block', 'Edit Style Blocks…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B' }),
                 cmd('custom-shortcodes', 'Custom Shortcodes…', 'code', editDefinitions),
                 cmd('deck-shared-stylesheet', 'Edit Shared Stylesheet…', 'file', function () { return editStyles(true); }, {
                     disabled: function () { return !(H.fs && H.fs.writeText && window.yavcStyleTools && /^~\/.+\.css$/i.test(deck.front.stylesheet ? resolveReference(deck.front.stylesheet, 'stylesheet') : '')); },
