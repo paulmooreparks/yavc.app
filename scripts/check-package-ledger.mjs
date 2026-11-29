@@ -4,7 +4,10 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const engines = ['chromium', 'firefox', 'webkit'];
+// LEDGER_ENGINES gives the browsers that ran, separated by spaces (a pull request runs Chromium only); without it all three are required.
+const supported = ['chromium', 'firefox', 'webkit'];
+const engines = (process.env.LEDGER_ENGINES || supported.join(' ')).split(/\s+/).filter(Boolean);
+for (const engine of engines) { if (!supported.includes(engine)) { console.error('Unknown package engine: ' + engine); process.exit(2); } }
 const root = resolve(import.meta.dirname, '..');
 const folder = process.argv[2];
 if (!folder) { console.error('Give the folder containing downloaded package ledgers.'); process.exit(2); }
@@ -13,7 +16,8 @@ const expected = new Map();
 for (const line of readFileSync(join(root, 'scripts/package-tests.txt'), 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))) {
     const [test, only] = line.split('|').map(s => s.trim());
     for (const engine of only ? only.split(/\s+/) : engines) {
-        if (!engines.includes(engine)) { throw new Error('Unknown package engine: ' + engine); }
+        if (!supported.includes(engine)) { throw new Error('Unknown package engine: ' + engine); }
+        if (!engines.includes(engine)) { continue; }
         const id = key({ profile: 'full', test, engine });
         if (expected.has(id)) { throw new Error('Duplicate package-list entry: ' + id); }
         expected.set(id, 0);
