@@ -56,7 +56,6 @@ test-import-word.cjs
 test-inline-exclusions.cjs
 test-key-bindings.cjs
 test-markdown-control-print.cjs
-test-number-fields.cjs
 test-office-input.cjs
 test-page-footnotes.cjs
 test-page-keeps.cjs
@@ -98,7 +97,7 @@ test-editor-productivity.cjs
 test-launcher.cjs
 test-pantry.cjs
 test-operation-feedback.cjs
-test-pudl-upgrade.cjs
+test-desktop-preferences.cjs
 test-slides-exclusions.cjs
 test-start.cjs
 test-typography-focus.cjs
