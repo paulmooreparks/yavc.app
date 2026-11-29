@@ -27,15 +27,15 @@ const evidence = path.join(os.tmpdir(), 'yavc-launcher-review'); fs.mkdirSync(ev
             await root.locator('header').getByRole('link', { name: 'About yavc.app', exact: true }).click();
             await page.locator('#about-site').waitFor({ state: 'visible' });
             await root.waitFor({ state: 'hidden' });
-            /* Closing About goes Back to the launcher's address. The address is "/" again at once, and PUDL's regions module then loads that
-               address as a new page, because the launcher's part of the address differs from the one the page was drawn for (pudl-regions.js,
-               its popstate listener). A wait on the path alone ends before that load, and the next step then ran in a page that was being
-               replaced. The page's load event is fired only by the new page, so the test waits for that. */
-            const drawnAgain = page.waitForEvent('load');
+            /* Closing About goes Back to the launcher's address. Until PUDL 0.112.2 its regions module then loaded that address as a new page,
+               and the test waited for that load. PUDL 0.112.2 no longer reloads a page that has no regions ("Back and Forward no longer reload
+               a page that has no regions", its changelog), so the page stays and start.js restores the launcher from the address in its
+               popstate listener. The test checks that the page was not replaced, and waits for the address and for About to close. */
+            await page.evaluate(() => { window.launcherPageKept = true; });
             await page.keyboard.press('Escape');
-            await drawnAgain;
-            assert.equal(new URL(page.url()).pathname, '/');
-            assert.equal(await page.locator('#about-site').isVisible(), false);
+            await page.waitForURL(url => new URL(url).pathname === '/');
+            await page.locator('#about-site').waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.launcherPageKept === true), true, 'closing About replaced the page');
             await open();
             await root.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
             await page.locator('.win[data-win="settings"]').waitFor({ state: 'visible' });
@@ -80,8 +80,11 @@ const evidence = path.join(os.tmpdir(), 'yavc-launcher-review'); fs.mkdirSync(ev
             await page.goto(`http://localhost:${port}/?open=dice&top=dice`);
             await page.waitForFunction(() => new URL(location.href).searchParams.get('start-mode') === 'pane');
             await root.locator('[data-start-category-key="games"]').click();
-            // Back loads the page again here too, for the reason given at About above, so the test waits for the new page before it reads the launcher.
-            const backDrawn = page.waitForEvent('load'); await page.goBack(); await backDrawn;
+            // Back keeps the page here too, for the reason given at About above, and start.js restores the launcher from the address.
+            await page.evaluate(() => { window.launcherPageKept = true; });
+            await page.goBack({ waitUntil: 'commit' });
+            await page.waitForFunction(() => new URL(location.href).searchParams.get('start-category') === null);
+            assert.equal(await page.evaluate(() => window.launcherPageKept === true), true, 'Back replaced the page');
             await page.waitForFunction(() => window.pudlLauncher?.state(document.querySelector('#site-start'))?.presentation === 'pane' && window.pudlStart?.state(document.querySelector('#site-start'))?.category === '');
             await page.screenshot({ path: path.join(evidence, engine + '-pane.png') });
             await root.locator('[data-launcher-pin]').click();

@@ -67,6 +67,15 @@
    host-supplied address without changing the workspace. */
 (function () {
   'use strict';
+  /* Queued frames and resize deliveries report to pudl-settle.js when the
+     page loaded it first, so pudlSettled() knows when this script has
+     finished (docs/SETTLED.md). Without it these are the browser's own. */
+  var pudlBusy = window.pudlBusy;
+  var requestAnimationFrame = pudlBusy ? pudlBusy.frame : function (fn) { return window.requestAnimationFrame(fn); };
+  var cancelAnimationFrame = pudlBusy ? pudlBusy.cancelFrame : function (id) { window.cancelAnimationFrame(id); };
+  var ResizeObserver = function (fn) { return pudlBusy ? pudlBusy.ResizeObserver(fn) : new window.ResizeObserver(fn); };
+  var later = pudlBusy ? pudlBusy.timeout : function (fn, ms) { return window.setTimeout(fn, ms); };
+  var unlater = pudlBusy ? pudlBusy.cancelTimeout : function (id) { window.clearTimeout(id); };
 
   var MODES = ['floating', 'maximized', 'left', 'right', 'zone', 'dock-top', 'dock-bottom', 'dock-left', 'dock-right'];
   /* The named zones, as [left, top, right, bottom] in sixths of the inner
@@ -148,6 +157,7 @@
   var pending = {};        // key -> true while its window is loading
   var urlTimer = 0;
   var suppressClick = false;
+  var heldActivation = null;
   var defaults = [];       // keys of the windows open when the address names none
   var bare = null;         // the window parameters of the state an address naming none produced
   var closing = {};        // key -> why its window is about to close, for pudl:window-close
@@ -545,7 +555,7 @@
       if (done) return;
       done = true;
       document.removeEventListener('click', after);
-      setTimeout(function () { applyPeek(); }, 0);
+      later(function () { applyPeek(); }, 0);
     };
     var after = function () { finish(); };
     document.addEventListener('click', after);
@@ -760,9 +770,31 @@
   function soonPositionDockMenus(group) {
     if (group.__placeSoon) return;
     group.__placeSoon = true;
-    var go = function () { if (!group.__placeSoon) return; group.__placeSoon = false; if (group.isConnected) positionDockMenus(group); };
+    var go = function () { if (!group.__placeSoon) return; group.__placeSoon = false; if (group.isConnected) positionDockMenus(group, true); };
     requestAnimationFrame(go);
-    setTimeout(go, 100);
+    later(go, 100);
+  }
+
+  function fitDockLabels(group) {
+    var list = group.querySelector('.win-dock-tablist'), more = group.querySelector(':scope > .win-dock-more');
+    if (!list || !more) return;
+    var tabs = Array.from(list.querySelectorAll('[role="tab"]'));
+    tabs.forEach(function (tab) { tab.removeAttribute('data-dock-label-folded'); });
+    group.removeAttribute('data-dock-overflow');
+    more.hidden = true;
+    if (group.hasAttribute('data-dock-rail')) return;
+    function overfull() { return list.scrollWidth > list.clientWidth + 1; }
+    function fold(selected) {
+      tabs.forEach(function (tab) {
+        if ((tab.getAttribute('aria-selected') === 'true') !== selected || !Array.from(tab.querySelectorAll('.win-item-glyph:not([hidden]),.win-item-icon:not([hidden])')).some(function (icon) { return icon.getClientRects().length && getComputedStyle(icon).visibility === 'visible'; })) return;
+        tab.setAttribute('data-dock-label-folded', '');
+        var name = tab.getAttribute('aria-label');
+        if (name) { setAttr(tab, 'title', name); setAttr(tab, 'data-tooltip', name); }
+      });
+    }
+    if (overfull()) fold(false);
+    if (overfull()) fold(true);
+    group.toggleAttribute('data-dock-overflow', overfull());
   }
 
   /* The tabs of a strip that are wholly or partly outside it, in strip
@@ -773,7 +805,7 @@
   function fitDockMore(group) {
     var more = group.querySelector(':scope > .win-dock-more'), list = group.querySelector('.win-dock-tablist');
     if (!more) return;
-    if (group.hasAttribute('data-dock-rail')) { more.hidden = true; more.__hidden = []; return; }
+    if (group.hasAttribute('data-dock-rail') || !group.hasAttribute('data-dock-overflow')) { more.hidden = true; more.__hidden = []; return; }
     more.hidden = false;
     var clip = list.getBoundingClientRect(), from = clip.left, to = clip.left + list.clientWidth;
     var hidden = Array.prototype.filter.call(list.querySelectorAll(':scope > [data-dock-entry]'), function (entry) {
@@ -813,8 +845,14 @@
       { owner: more, 'for': more, edges: { top: Math.round(r.top - 4), bottom: Math.round(r.bottom + 4) } });
   }
 
-  function positionDockMenus(group) {
+  function positionDockMenus(group, refit) {
+    if (refit) fitDockLabels(group);
     fitDockMore(group);
+    if (refit) {
+      var selectedTab = group.querySelector('[role="tab"][aria-selected="true"]');
+      if (selectedTab) selectedTab.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      fitDockMore(group);
+    }
     var bounds = group.getBoundingClientRect(), list = group.querySelector('.win-dock-tablist'), clip = list.getBoundingClientRect();
     var rtl = getComputedStyle(group).direction === 'rtl';
     group.querySelectorAll('[data-dock-menu]').forEach(function (button) {
@@ -937,7 +975,7 @@
       if (tab.hasPointerCapture && tab.hasPointerCapture(id)) tab.releasePointerCapture(id);
       /* The click a drag ends with does not select the tab. */
       group.__dragged = true;
-      setTimeout(function () { group.__dragged = false; }, 0);
+      later(function () { group.__dragged = false; }, 0);
       if (keep && drop) {
         var work = drop.destination ? placeInDock(state, key, drop.edge, drop.destination) : docked(state, key, drop.edge);
         if (work) { commit(work, true); focusDockTab(drop.edge, key); }
@@ -1158,7 +1196,7 @@
               if (!group.isConnected) return;
               var selectedTab = group.querySelector('[role="tab"][aria-selected="true"]');
               if (selectedTab) selectedTab.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-              positionDockMenus(group);
+              positionDockMenus(group, true);
             });
           });
           group.__resizeObserver.observe(group);
@@ -1172,7 +1210,7 @@
             var menuKey = menu.getAttribute('data-dock-menu');
             if (railMode(state, edge)) dockPeek[edge] = menuKey;
             commit(raised(state, menuKey), false);
-            positionDockMenus(group);
+            positionDockMenus(group, true);
             var panel = document.getElementById('win-menu-' + menuKey);
             panel.setAttribute('data-menu-anchor', menu.id);
             openMenu(menuKey);
@@ -3029,7 +3067,7 @@
   /* Applies a state and records it in the URL. Opening a window and split
      arrangement operations push history; ordinary placement replaces it. */
   function commit(st, push, rename) {
-    clearTimeout(urlTimer);
+    unlater(urlTimer);
     if (rename && taskbarArrangement) taskbarArrangement.remap(rename.from, rename.to);
     apply(st);
     var url = urlFor(st, rename);
@@ -3039,7 +3077,7 @@
          The page is already right, so the address is written again once
          things are quiet. */
       try { history[push ? 'pushState' : 'replaceState'](history.state, '', url); }
-      catch (err) { urlTimer = setTimeout(function () { commit(state, false); }, URL_DELAY * 10); }
+      catch (err) { urlTimer = later(function () { commit(state, false); }, URL_DELAY * 10); }
     }
     layer.dispatchEvent(new CustomEvent('pudl:windows-change', { bubbles: true, detail: copy(st) }));
   }
@@ -3049,8 +3087,8 @@
      may replace its history entry. */
   function commitSoon(st) {
     apply(st);
-    clearTimeout(urlTimer);
-    urlTimer = setTimeout(function () { commit(state, false); }, URL_DELAY);
+    unlater(urlTimer);
+    urlTimer = later(function () { commit(state, false); }, URL_DELAY);
   }
 
   /* === Loading and adopting windows ====================================== */
@@ -3162,7 +3200,7 @@
     }
     /* Emptied first, so the same words said twice are said again. */
     announceRegion.textContent = '';
-    setTimeout(function () { announceRegion.textContent = words; }, 50);
+    later(function () { announceRegion.textContent = words; }, 50);
   }
 
   /* The window element in a piece of markup: the one with the key, or the
@@ -4446,7 +4484,7 @@
           function releaseClick() {
             document.removeEventListener('pointerup', releaseClick, true);
             document.removeEventListener('pointercancel', releaseClick, true);
-            setTimeout(function () { suppressClick = false; }, 0);
+            later(function () { suppressClick = false; }, 0);
           }
           document.addEventListener('pointerup', releaseClick, true);
           document.addEventListener('pointercancel', releaseClick, true);
@@ -4457,7 +4495,7 @@
       if (!moved) return;
       /* The click that follows a drag must not follow the title link. */
       suppressClick = true;
-      setTimeout(function () { suppressClick = false; }, 0);
+      later(function () { suppressClick = false; }, 0);
       var st = raised(state, key);
       if (ev.type === 'escape' || (ev.type === 'pointercancel' && (outline || layer.hasAttribute('data-win-dock-splits')))) {
         if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
@@ -5865,15 +5903,49 @@
     }
   }
 
+  function holdContentActivation(e, el, key) {
+    if (heldActivation) heldActivation.end();
+    var target = e.target;
+    var observer = new MutationObserver(function () {
+      if (!target.isConnected || !el.isConnected || !layer.isConnected) end();
+    });
+    function released(event) {
+      if (event.pointerId !== e.pointerId) return;
+      end();
+      /* Pointer Events 4.2.12.3 retains the down/up targets for click.
+         Fronting changes geometry, without replacing their nodes/ancestry. */
+      if (target.isConnected && el.isConnected && layer.contains(el) && wins[key] === el &&
+          state.top !== key && !isHidden(state, key)) commit(fronted(state, key), false);
+    }
+    function focus(event) { if (!el.contains(event.target)) end(); }
+    function end() {
+      document.removeEventListener('pointerup', released, true);
+      document.removeEventListener('pointercancel', released, true);
+      document.removeEventListener('pointerdown', end, true);
+      document.removeEventListener('keydown', end, true);
+      document.removeEventListener('focusin', focus, true);
+      window.removeEventListener('blur', end);
+      window.removeEventListener('pagehide', end);
+      observer.disconnect();
+      if (heldActivation && heldActivation.end === end) heldActivation = null;
+    }
+    heldActivation = { key: key, end: end };
+    document.addEventListener('pointerup', released, true);
+    document.addEventListener('pointercancel', released, true);
+    document.addEventListener('pointerdown', end, true);
+    document.addEventListener('keydown', end, true);
+    document.addEventListener('focusin', focus, true);
+    window.addEventListener('blur', end);
+    window.addEventListener('pagehide', end);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   function onPointerDown(e) {
     if (e.button !== 0) return;
     var el = e.target.closest('.win');
     if (!el || !layer.contains(el)) return;
     var key = el.getAttribute('data-win');
     windowChoice++;
-
-    /* A press anywhere in a window raises it at once, before any drag. */
-    if (state.top !== key) commit(fronted(state, key), false);
 
     /* A press on the frame or the title bar is cancelled below, so that a
        drag selects no text, and a cancelled press moves no focus, so the
@@ -5882,6 +5954,7 @@
        usual. */
     var handle = e.target.closest('.win-rh');
     if (handle) {
+      if (state.top !== key) commit(fronted(state, key), false);
       e.preventDefault();
       focusWindow(key);
       gesture({ currentTarget: handle, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY },
@@ -5892,10 +5965,15 @@
        included; a press that does not move stays a click on the link. */
     var head = e.target.closest('.win-head');
     if (head && !e.target.closest('button, input, select, textarea, .win-chrome')) {
+      if (state.top !== key) commit(fronted(state, key), false);
       e.preventDefault();
       focusWindow(key);
       gesture({ currentTarget: head, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }, key, null);
+      return;
     }
+    /* Content keeps its geometry until the release target is selected.
+       Release fronts even without click; click capture also handles activation. */
+    holdContentActivation(e, el, key);
   }
 
   function onDoubleClick(e) {
@@ -5914,6 +5992,9 @@
     /* Remembered, so that bringing the window forward later gives focus
        back to what had it. */
     if (!e.target.closest('.menu-panel')) lastFocus[key] = e.target;
+    /* This is a held-window activation policy, independent of focus origin.
+       Matching release/cancel removes it before release-target handlers. */
+    if (heldActivation && heldActivation.key === key) return;
     if (state.top !== key && !isHidden(state, key)) commit(fronted(state, key), false);
   }
 
@@ -5960,7 +6041,12 @@
     zOrder = Object.keys(wins);
 
     layer.addEventListener('click', function (e) {
-      if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); }
+      if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (e.button !== 0) return;
+      var el = e.target.closest && e.target.closest('.win');
+      if (!el || !layer.contains(el)) return;
+      var key = el.getAttribute('data-win');
+      if (state.top !== key && !isHidden(state, key)) commit(fronted(state, key), false);
     }, true);
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
