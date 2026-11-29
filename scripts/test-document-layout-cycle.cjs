@@ -161,7 +161,7 @@ function settle({frames,limit}){
                     if(c2.changes!==c0.changes)failures.push(`${label}: scrolling changed the layout ${c2.changes-c0.changes} times`);
                     // An edit near the start is laid out again, and then the page settles again.
                     await page.locator('#document .ProseMirror > p').first().click();await page.keyboard.press('Control+Home');await page.keyboard.type('Synthetic edit. ');
-                    await page.waitForFunction(p=>Number(document.querySelector('#document [data-page-count]').getAttribute('data-layout-passes'))>p,c2.passes,{timeout:8000}).catch(()=>failures.push(`${label}: the edit was not counted as a layout pass`));
+                    await page.waitForFunction(p=>Number(document.querySelector('#document [data-page-count]').getAttribute('data-layout-passes'))>p,c2.passes,{timeout:8000}).catch(async()=>{const seen=await page.evaluate(()=>({typed:(document.querySelector('#document .ProseMirror')?.textContent||'').includes('Synthetic edit.'),passes:document.querySelector('#document [data-page-count]').getAttribute('data-layout-passes'),stopped:document.querySelector('#document [data-page-count]').hasAttribute('data-layout-stopped')}));failures.push(`${label}: the edit was not counted as a layout pass (typed text in the document: ${seen.typed}, passes ${c2.passes} before and ${seen.passes} after, cycle guard stopped: ${seen.stopped})`);});
                     const edited=await page.evaluate(settle,{frames:120,limit:60000});
                     if(!edited.settled)failures.push(`${label}: after an edit the page did not settle`);
                     if(shape.note&&!shape.slow){
