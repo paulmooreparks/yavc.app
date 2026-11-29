@@ -3,10 +3,21 @@ const assert=require('node:assert/strict'),pw=require('playwright'),fs=require('
 const dialogLayout=require('./dialog-layout.cjs');
 const port=process.env.YAVC_CHROME_TEST_PORT||'8442',out=path.join(os.tmpdir(),'yavc-content-dialog-evidence'+(process.env.YAVC_DIALOG_LARGE_TEXT==='1'?'-large':''));fs.mkdirSync(out,{recursive:true});
 const action=(p,app,name,input={})=>p.evaluate(({app,name,input})=>pudlActions.run('yavc.'+app+'/'+name+'@1',input,{grant:'all'}),{app,name,input});
-/* A D2 drawing selects on the release of a press that began inside its hit layer. While the drawing is drawn again (after a window resize, for
-   instance) the layer is out of the page, and canvas.js ignores a press made then, by design. So the test clicks, waits for the drawing to mark
-   the item selected, and clicks again only when a redraw took the press; three presses without a selection fail the test. */
-async function pick(p,target,selected){for(let i=0;i<3;i++){await p.locator(target).first().click({force:true});if(await p.waitForFunction(s=>!!document.querySelector(s),selected,{timeout:3000}).then(()=>true,()=>false))return;}throw new Error('the drawing never selected '+target);}
+/* A D2 drawing selects on the release of a press that began on its hit layer (apps/diagrams/canvas.js). The review before each pick changes the
+   window size and the colour mode, and a mode change makes d2.js draw the picture again: the place is aria-busy while it compiles, then its
+   children are replaced and canvas.js puts the layer back over the new picture. So the test waits until the drawing in view is idle, with its
+   layer in the page, shown and lying over the picture, and then clicks once, without force, so that Playwright reports anything covering the
+   item. That one click must select it. */
+async function drawingIdle(p){await p.waitForFunction(()=>{const place=Array.from(document.querySelectorAll('.dg-editable')).find(n=>n.offsetParent!==null);if(!place||place.getAttribute('aria-busy')==='true')return false;
+ const layer=place.querySelector(':scope > .dg-layer'),img=place.querySelector(':scope > img.sc-diagram-image');if(!layer||!img||getComputedStyle(layer).display==='none')return false;
+ const a=layer.getBoundingClientRect(),b=img.getBoundingClientRect();return ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<1);});}
+// A straight vertical or horizontal connection has a box of zero width or height, which Playwright counts as not visible, so a connection is
+// clicked at the middle of its path, after checking that the path is the topmost element there, which is what Playwright's own check confirms.
+async function pick(p,target,selected){await drawingIdle(p);
+ if(target.includes('dg-hit-line')){const at=await p.locator(target).first().evaluate(path=>{const svg=path.ownerSVGElement,m=path.getScreenCTM(),q=path.getPointAtLength(path.getTotalLength()/2),pt=svg.createSVGPoint();pt.x=q.x;pt.y=q.y;const s=pt.matrixTransform(m);return {x:s.x,y:s.y,top:document.elementFromPoint(s.x,s.y)===path};});
+  assert.equal(at.top,true,'something covers the middle of the connection');await p.mouse.click(at.x,at.y);}
+ else await p.locator(target).first().click();
+ await p.waitForFunction(s=>!!document.querySelector(s),selected,{timeout:5000}).catch(()=>{throw new Error('one click on '+target+' did not select it');});}
 const command=(p,id)=>p.evaluate(id=>{window.contentDialogCommand=pudlCommands.run(id,null,document.querySelector('[data-applet]'));},id);
 async function review(p,app,id,engine){
  const dialog=p.locator('dialog[open]').last();await dialog.waitFor();
