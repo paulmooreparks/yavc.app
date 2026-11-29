@@ -7,6 +7,10 @@
 // again and then settle again. A last case drives a real cycle: a style that changes the height of the first heading each time the page draws new gaps
 // makes every layout the reverse of the one before, and the page must keep one arrangement, say so with `data-layout-stopped`, and lay out again
 // after an edit. No customer text is used.
+// It also holds what test-document-settles.cjs checked until 2026-11-29 (the tests audit merged the two, since they made one promise): Dinah's
+// "tall-box" generator (gkc c28ca9d7, gk/tools/hidden/docs-settle-probe.mjs), six sections whose tables have rows taller than a page and a long
+// {{info}} block after each, must settle, stay idle, settle again after an edit, and settle again after the window is narrowed. The generator's
+// ordinary rows are covered by the long document, and its tall rows without blocks by tall-box.
 //   node scripts/test-document-layout-cycle.cjs <package folder> [chromium firefox webkit]
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs/promises'),path=require('node:path'),pw=require('playwright');
 const artifact=path.resolve(process.argv[2]),prefix='/cycle/assets/',fixture=path.resolve(__dirname,'fixtures','portable-workspace');
@@ -23,6 +27,15 @@ function longDocument(oversized){
         if(s<104)t+='\n{{page-break}}\n\n';
     }
     return t;
+}
+// Dinah's settle probe, "tall-box" variant: rows taller than a page and a long block after each table (decision 167).
+function tallBoxDocument(){
+    const w=n=>Array.from({length:n},(_,i)=>'word'+(i%17)).join(' ');
+    let text='# Requirements\n\nIntroductory paragraph. '+w(60)+'\n\n';
+    const table=rows=>'| Requirement ID | Priority | Requirement | Notes |\n| --- | --- | --- | --- |\n'+
+        Array.from({length:rows},(_,i)=>'| RRP-KBD-FR'+String(i).padStart(3,'0')+' | High | '+w(900)+' | '+w(500)+' |').join('\n')+'\n\n';
+    for(let s=0;s<6;s++)text+='## Section '+s+'\n\n'+w(80)+'\n\n'+table(8)+'{{info}}\n'+Array.from({length:30},()=>w(70)).join('\n\n')+'\n{{/info}}\n\n';
+    return text;
 }
 function shortDocument(){let t='# First Heading\n\n';for(let s=1;s<=40;s++)t+=prose(6)+'\n\n';return t;}
 // What the page shows: each gap's top and height, the page count and the scroll position.
@@ -105,8 +118,8 @@ function settle({frames,limit}){
     try{for(const engine of process.argv.slice(3).length?process.argv.slice(3):['chromium','firefox','webkit']){
         const browser=await pw[engine].launch({headless:true});
         try{
-            for(const shape of [{oversized:false},{oversized:true},{note:true,width:1620},{note:true,width:700},{note:true,width:1620,slow:true}]){
-                const oversized=!!shape.oversized,label=engine+(shape.note?' with the synthetic note at '+shape.width+' pixels'+(shape.slow?' and a slow font':''):oversized?' with the oversized block':' without it'),page=await open(browser,shape.note?note:longDocument(oversized),shape.width,shape.note,shape.slow);
+            for(const shape of [{oversized:false},{oversized:true},{tallBox:true,width:1536},{note:true,width:1620},{note:true,width:700},{note:true,width:1620,slow:true}]){
+                const oversized=!!shape.oversized,label=engine+(shape.note?' with the synthetic note at '+shape.width+' pixels'+(shape.slow?' and a slow font':''):shape.tallBox?' with rows taller than a page and long blocks':oversized?' with the oversized block':' without it'),page=await open(browser,shape.note?note:shape.tallBox?tallBoxDocument():longDocument(oversized),shape.width,shape.note,shape.slow);
                 try{
                     if(shape.slow)await page.waitForFunction(()=>[...document.fonts].some(f=>f.family==='SlowInter'&&f.status==='loaded'),null,{timeout:30000});
                     // Samples while the page is still laying out for the first time (none while fonts are loading, and none of a table whose content has since changed).
@@ -114,7 +127,7 @@ function settle({frames,limit}){
                     const first=await page.evaluate(settle,{frames:120,limit:60000});
                     if(!first.settled){failures.push(`${label}: the first layout did not settle in 60 s`);continue;}
                     const warned=await page.evaluate(()=>/indivisible block is taller than the page/.test(document.body.innerText));
-                    if(!shape.note&&warned!==oversized)failures.push(`${label}: the warning is ${warned?'shown':'absent'}`);
+                    if(!shape.note&&!shape.tallBox&&warned!==oversized)failures.push(`${label}: the warning is ${warned?'shown':'absent'}`);
                     const c0=await page.evaluate(counters);let liveOnLoad=null;
                     if(!(c0.passes>=1)||!(c0.changes>=1))failures.push(`${label}: the layout counters are missing or zero (${JSON.stringify(c0)})`);
                     // A table row that follows a page gap is as wide as the table, and its columns must not take their widths from the gap's one cell.
@@ -198,6 +211,8 @@ function settle({frames,limit}){
                         if(columnsExempt&&late.wrong.length)console.log(`  known (WebKit on Linux): ${label}: after a font arrived ${late.wrong.length} of ${late.tables} tables kept their earlier columns (${JSON.stringify(late.wrong[0])})`);
                         if((late.wrong.length&&!columnsExempt)||late.overlaps.length)failures.push(`${label}: after a font arrived ${late.wrong.length} of ${late.tables} tables kept their earlier columns (${JSON.stringify(late.wrong[0])}) and ${late.overlaps.length} blocks run into a gap`);}
                     }
+                    // A narrower window causes a new layout that settles again.
+                    if(shape.tallBox){await page.setViewportSize({width:1200,height:1152});const resized=await page.evaluate(settle,{frames:120,limit:60000});if(!resized.settled)failures.push(`${label}: after the window was narrowed the page did not settle`);}
                     if(page.errors.length)failures.push(`${label}: page errors ${page.errors.join(' | ')}`);
                     console.log(`${label}: ${first.now.pages} pages, settled in ${first.ms} ms, ${c0.passes} passes and ${c0.changes} changes to get there, none while idle, after the trip or after the edit settled`);
                 }catch(e){failures.push(`${label}: ${String(e.message).split(/\r?\n/)[0]}`);}finally{await page.close();}

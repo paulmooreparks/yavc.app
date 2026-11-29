@@ -1,38 +1,89 @@
-# The site tests drive the real pages in Chromium, Firefox and WebKit against a freshly built server, one job for each browser
-# (page-keeps reads a PDF with pdftotext). check.yml runs the checks and the
-# unit tests. The tests are listed in scripts/site-tests.txt, which scripts/run-site-tests.mjs reads, and a test is added to that file
-# when it is repaired. A failing test fails this workflow. A test that fails in one browser for a written reason is set aside in
-# scripts/site-tests-set-aside.txt with a date and an owner, and every run prints what is set aside.
+# The site tests drive the real pages against a freshly built server (page-keeps reads a PDF with pdftotext), and the package tests load
+# the built content package from a host of their own, as Dinah, GK Companion and PFO do. check.yml runs the checks and the unit tests.
+# The tests are listed in scripts/site-tests.txt and scripts/package-tests.txt, which the two runners read, and a test is added to its
+# list when it is repaired. A test that fails in one browser for a written reason is set aside in scripts/site-tests-set-aside.txt with a
+# date and an owner, and every run prints what is set aside.
+#
+# Which browsers run (Paul, 29 November 2026, from the tests audit in reviews-20261129/tests-audit.md):
+#   - A pull request runs Chromium only. Dinah and GK Companion draw with WebView2, which is Chromium, and Chromium has caught nearly
+#     every real fault; Firefox and WebKit together caught two since 13 November.
+#   - The nightly run and a run started by hand run all three. Before a tag, start one on main and tag only from a green run:
+#       gh workflow run site-tests.yml --ref main
+#   - A push to main skips the tests when a pull request run already passed on the same tree, which is the case whenever the pull
+#     request was up to date with main when it merged. Otherwise the push runs Chromium.
 name: site tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 18 * * *' # 02:00 Singapore
   workflow_dispatch:
+    inputs:
+      engines:
+        description: The browsers, separated by spaces
+        type: string
+        default: chromium firefox webkit
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: site-tests-${{ github.ref }}
+  group: site-tests-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  # Decides which browsers run, and whether a push to main can skip because its tree already passed. A green pull request run uploads an
+  # artifact named after the tree it tested (the job "tested-tree" below); the artifact list is GitHub's documented REST API.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      engines: ${{ steps.plan.outputs.engines }}
+      skip: ${{ steps.plan.outputs.skip }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ENGINES: ${{ inputs.engines }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          case "$EVENT" in
+            schedule) list="chromium firefox webkit" ;;
+            workflow_dispatch) list="${ENGINES:-chromium firefox webkit}" ;;
+            *) list="chromium" ;;
+          esac
+          for e in $list; do case "$e" in chromium|firefox|webkit) ;; *) echo "Unknown browser: $e"; exit 1 ;; esac; done
+          echo "engines=$(printf '%s\n' $list | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+          skip=false
+          if [ "$EVENT" = push ]; then
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-tree-$tree" --jq '[.artifacts[] | select(.expired | not)] | length')
+            if [ "$count" -gt 0 ]; then skip=true; echo "A pull request run already passed on tree $tree, so the tests are skipped."; fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "Browsers: $list"
+
   site-tests:
     name: site (${{ matrix.engine }})
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Firefox is set aside as a gate since 2026-11-28, owner: Yavc.App repair engineer until Paul assigns one. On the hosted runner about
-    # one page load in fifty does not commit in Firefox within 30 seconds, at any address, so a different test fails in each run and no
-    # single test can be set aside. Stress run 46127863568 reproduced it 14 times in 25 minutes, and its cause is not yet known
-    # (docs/backlog.md, "Firefox page loads that do not commit"). The job still runs and shows red, and it does not fail the "site"
-    # check. Remove continue-on-error when the cause is fixed.
+    # Firefox is set aside as a gate since 2026-11-28, owner: Yavc.App Team Lead. Playwright's Firefox on the hosted runner sometimes
+    # stalls on a page load where the server's Cross-Origin-Opener-Policy header changes browsing context group, so a different test fails
+    # in each run. Paul chose on 2026-11-29 to keep the header and leave this job ungated (DESIGN.md decision 214; docs/backlog.md,
+    # "Firefox page loads that do not commit"). The job still runs and shows red, and it does not fail the "site" check.
     continue-on-error: ${{ matrix.engine == 'firefox' }}
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, firefox, webkit]
+        engine: ${{ fromJSON(needs.plan.outputs.engines) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -48,10 +99,10 @@ jobs:
           GOOS=js GOARCH=wasm go build -trimpath -o apps/diagram-kit/yavc-d2.wasm ./cmd/yavc-d2
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" apps/md-engine/wasm_exec.js
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" apps/diagram-kit/wasm_exec.js
-      - name: Install Playwright, the browsers and pdftotext
+      - name: Install Playwright, the browser and pdftotext
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" playwright@1.63.0
-          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps ${{ matrix.engine }}
           sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Site tests
         env:
@@ -69,28 +120,31 @@ jobs:
           path: ${{ runner.temp }}/yavc-site-test-logs
           retention-days: 7
 
-  # One check named "site" that says whether every gating browser passed. It runs after a failure too, since a skipped job counts as a pass.
+  # One check named "site" that says whether every gating browser passed, or that the tree had already passed. It runs after a failure
+  # too, since a skipped job counts as a pass.
   site:
-    needs: site-tests
+    needs: [plan, site-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every gating browser to pass
         env:
+          PLAN: ${{ needs.plan.result }}
+          SKIP: ${{ needs.plan.outputs.skip }}
           RESULT: ${{ needs.site-tests.result }}
-        run: test "$RESULT" = success
+        run: test "$PLAN" = success && { test "$SKIP" = true || test "$RESULT" = success; }
 
-  # The package tests load the built content package from a host of their own, as Dinah, GK Companion and PFO do, in all three
-  # browsers. The tests are listed in scripts/package-tests.txt, which scripts/run-package-tests.mjs reads.
   package-tests:
     name: package (${{ matrix.engine }}, shard ${{ matrix.shard }})
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        engine: [chromium, firefox, webkit]
+        engine: ${{ fromJSON(needs.plan.outputs.engines) }}
         shard: [1, 2]
     env:
       PACKAGE_ENGINES: ${{ matrix.engine }}
@@ -110,7 +164,7 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" apps/diagram-kit/wasm_exec.js
           go run ./cmd/yavc-content -out "$RUNNER_TEMP/package"
           go run ./cmd/yavc-content -profile docs -out "$RUNNER_TEMP/docs-package"
-      - name: Install Playwright and the browsers
+      - name: Install Playwright and the browser
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" playwright@1.63.0
           "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps ${{ matrix.engine }}
@@ -140,23 +194,47 @@ jobs:
           retention-days: 7
 
   # Preserve the required check name. A skipped aggregate would count as success in branch protection, so it must run after failures too.
+  # The ledger is checked for the browsers that ran.
   package:
-    needs: package-tests
+    needs: [plan, package-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.skip != 'true'
       - uses: actions/setup-node@v4
+        if: needs.plan.outputs.skip != 'true'
         with:
           node-version: '22'
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.skip != 'true'
         with:
           pattern: package-test-logs-*
           path: ${{ runner.temp }}/package-ledgers
       - name: Check the complete package ledger
+        if: needs.plan.outputs.skip != 'true'
+        env:
+          LEDGER_ENGINES: ${{ join(fromJSON(needs.plan.outputs.engines), ' ') }}
         run: node scripts/check-package-ledger.mjs "$RUNNER_TEMP/package-ledgers"
       - name: Require every browser and shard to pass
         env:
+          PLAN: ${{ needs.plan.result }}
+          SKIP: ${{ needs.plan.outputs.skip }}
           RESULT: ${{ needs.package-tests.result }}
-        run: test "$RESULT" = success
+        run: test "$PLAN" = success && { test "$SKIP" = true || test "$RESULT" = success; }
+
+  # Records that this tree passed, so that the push to main after a merge can skip the same tests. Only a pull request run records it,
+  # and only when both checks passed.
+  tested-tree:
+    needs: [plan, site, package]
+    if: github.event_name == 'pull_request' && needs.site.result == 'success' && needs.package.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "${{ needs.plan.outputs.tree }}" > tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-tree-${{ needs.plan.outputs.tree }}
+          path: tree.txt
+          retention-days: 30
