@@ -1903,7 +1903,12 @@
             await loadScript(HERE + 'history.js' + STAMP);
             await loadScript(HERE + 'present.js' + STAMP);
             md = await engine();
-            await kit();
+            /* The deck's styles need the kit's stylesheet, so it has loaded
+               before any deck is opened and drawn, and the page is not
+               changed while it waits for that sheet. A sheet that fails to
+               load is reported when the deck's styles are applied. */
+            var bootKit = await kit();
+            await bootKit.styles().catch(function () { });
             if (destroyed) { return; }
             await loadScript(resourceAsset('resource-session.js'));
             resourceSession = await window.yavcResourceSession.open(H, function (file) { return loadScript(resourceAsset(file)); });
