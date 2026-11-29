@@ -533,6 +533,63 @@
 })();
 
 /* Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0 */
+/* Continuous tile motion and fixed simulation steps, independent of rendering.
+   Pantry Raid bundles it in front of pantry.js (applet.json), where it is
+   window.splash.gridMotion; under Node it is the module's exports. */
+(function (host) {
+    'use strict';
+    function create(columns, directions) {
+        function wrap(x) { return (x + columns) % columns; }
+        function opposite(direction) {
+            return Object.values(directions).find(function (d) { return d.x === -direction.x && d.y === -direction.y; });
+        }
+        function position(actor) {
+            var d = actor.dir;
+            return { x: actor.x + (d ? d.x * actor.p : 0), y: actor.y + (d ? d.y * actor.p : 0) };
+        }
+        function reverse(actor) {
+            if (!actor.dir) { return; }
+            if (actor.p > 0) {
+                actor.x = wrap(actor.x + actor.dir.x); actor.y += actor.dir.y; actor.p = 1 - actor.p;
+            }
+            actor.dir = opposite(actor.dir);
+        }
+        function advance(actor, distance, choose, arrive, can) {
+            for (var guard = 0; distance > 0 && guard < 12; guard++) {
+                if (actor.p === 0) {
+                    actor.dir = choose(actor);
+                    if (actor.dir && !can(actor.x + actor.dir.x, actor.y + actor.dir.y)) { actor.dir = null; }
+                }
+                if (!actor.dir) { return; }
+                var step = Math.min(distance, 1 - actor.p);
+                actor.p += step; distance -= step;
+                if (actor.p > 0.999999) {
+                    actor.x = wrap(actor.x + actor.dir.x); actor.y += actor.dir.y; actor.p = 0;
+                    if (arrive && arrive(actor) === false) { return; }
+                }
+            }
+        }
+        return { advance: advance, reverse: reverse, position: position };
+    }
+    function timer(step) {
+        var pending = 0;
+        return {
+            reset: function () { pending = 0; },
+            run: function (ms) {
+                pending += Math.max(0, Math.min(ms, 100));
+                while (pending + 1e-9 >= 10) {
+                    pending -= 10;
+                    if (step(10) === false) { pending = 0; break; }
+                }
+            }
+        };
+    }
+    var api = { create: create, timer: timer };
+    if (typeof module === 'object' && module.exports) { module.exports = api; }
+    else { host.splash = host.splash || {}; host.splash.gridMotion = api; }
+})(typeof window === 'object' ? window : globalThis);
+
+/* Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0 */
 /* Pantry Raid, a PUDL applet package (../../README.md). A maze chase: a
    mouse eats every crumb in a pantry while four cats hunt it, and a bell
    sends the cats running for a few seconds. There are three pantries,
@@ -727,11 +784,10 @@
         start: START, exit: EXIT, door: DOOR, den: DEN, corners: CORNERS, bells: BELLS
     };
 
-    var source = new URL(document.currentScript.src);
-    async function init(root, opts) {
-        var library = new URL('grid-motion.js', source); library.search = source.search;
-        await window.yavcUtil.loadScript(library.href);
-        var motion = window.yavcPantryMotion.create(COLS, DIR), timing = window.yavcPantryMotion.timer(step);
+    /* grid-motion.js is bundled in front of this script (applet.json), so
+       window.splash.gridMotion is there before any game starts. */
+    function init(root, opts) {
+        var motion = window.splash.gridMotion.create(COLS, DIR), timing = window.splash.gridMotion.timer(step);
         opts = opts || {};
         var shell = null, S = null, ctx = null, C = null;
         var maze = makeMaze(1), home = homeward(maze), mazeImg = null, crumbs = new Uint8Array(COLS * ROWS), left = 0, total = 0;

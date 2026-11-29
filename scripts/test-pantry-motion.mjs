@@ -4,18 +4,19 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 const source = fs.readFileSync(new URL('../applets/pantry/pantry.js', import.meta.url), 'utf8');
-const motion = fs.readFileSync(new URL('../applets/pantry/grid-motion.js', import.meta.url), 'utf8');
+// Since Pantry Raid 0.5.1, grid-motion.js is bundled into pantry.js, where it
+// is window.splash.gridMotion, so the game needs no loader from the host.
 async function fixture(level = 1) {
-    let app, controls, deaths = 0, clears = 0, context;
+    let app, controls, deaths = 0, clears = 0;
     const state = { level, score: 0, mode: 'playing', colours: {}, ctx: {} };
     const shell = { state, draw() {}, beep() {}, addScore(n) { state.score += n; }, die() { deaths++; state.mode = 'dying'; }, cleared() { clears++; state.mode = 'cleared'; }, instance: {} };
     const window = {
         splash: { input: {}, scores: {}, font: {}, shell(root, opts, game) { controls = game; return shell; } },
-        pudlApplets: { register(name, definition) { app = definition; } },
-        yavcUtil: { async loadScript() { vm.runInContext(motion, context); } }
+        pudlApplets: { register(name, definition) { app = definition; } }
     };
-    context = vm.createContext({ window, URL, document: { currentScript: { src: 'http://pantry.localhost/applets/pantry/pantry.js' } } });
-    vm.runInContext(source, context); await app.init({}, {}); controls.newGame(level);
+    vm.runInContext(source, vm.createContext({ window }));
+    assert.equal(typeof window.splash.gridMotion.create, 'function');
+    await app.init({}, {}); controls.newGame(level);
     const game = () => window.splash.pantry.game();
     game().cats.forEach(cat => { cat.mode = 'den'; cat.wait = Infinity; });
     return { game, controls, state, api: window.splash.pantry, deaths: () => deaths, clears: () => clears };
