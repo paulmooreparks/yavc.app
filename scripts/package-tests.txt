@@ -45,3 +45,4 @@ test-host-picture-frame.cjs
 test-visual-table-columns.cjs
 test-doc-ends.cjs
 test-pdf-rtl-print.cjs
+test-optional-command-toolbar.cjs
