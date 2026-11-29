@@ -25,7 +25,7 @@ Switch between **Visual**, **Split** and **Preview**. The styled examples should
 This rust-colored callout gets its appearance from the style block in this document. Its text remains editable in Visual view.
 {{/class}}
 
-Open **Format > Document Stylesheet** or press **Ctrl+Shift+F**. Change both occurrences of `#b04a35` to `#7855a5`, then choose **Apply Styles**. The callout should become purple. Focus the document and use Undo to restore the previous style in one step.
+Open **Format > Document Stylesheet** or press **Ctrl+Shift+B**. Change both occurrences of `#b04a35` to `#7855a5`, then choose **Apply Styles**. The callout should become purple. Focus the document and use Undo to restore the previous style in one step.
 
 ## 2. Apply a named style
 

@@ -112,7 +112,7 @@ Insert, Glyph shows each symbol beside its name and lets you filter the choices 
 
 ## Editing styles
 
-Deck, Edit Style Blocks opens a CSS editor for the current slide's style declarations. Ctrl+Shift+F opens it too. Choose an existing declaration or add a new block for the whole deck or just this slide. Apply Styles or Ctrl+S writes the result back to the Markdown. Format, Style lists classes from accepted CSS.
+Deck, Edit Style Blocks opens a CSS editor for the current slide's style declarations. Ctrl+Shift+B (Command+Shift+B on a Mac) opens it too. Choose an existing declaration or add a new block for the whole deck or just this slide. Apply Styles or Ctrl+S writes the result back to the Markdown. Format, Style lists classes from accepted CSS.
 
 Set a local CSS file under Deck, Stylesheet File to share styles across decks, then use Deck, Edit Shared Stylesheet to edit a home-folder file. Relative paths resolve beside the saved deck. Shared CSS applies before the deck's style blocks. Thumbnails, presenting and exported HTML use the same compiled styles and slide scopes. Unsupported CSS produces a warning and remains in the source. CSS escapes, at-rules and resource-loading declarations are not supported in this release.
 

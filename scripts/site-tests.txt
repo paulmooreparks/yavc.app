@@ -55,6 +55,7 @@ test-import-pptx.cjs
 test-import-word.cjs
 test-inline-exclusions.cjs
 test-key-bindings.cjs
+test-stylesheet-key.cjs
 test-markdown-control-print.cjs
 test-office-input.cjs
 test-page-footnotes.cjs
