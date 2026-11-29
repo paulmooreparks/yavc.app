@@ -183,6 +183,18 @@ async function run(engine) {
         await page.mouse.move(cancelBox.x + 20, cancelBox.y + 20); await page.mouse.down(); await page.mouse.move(cancelBox.x + 50, cancelBox.y + 35);
         await page.keyboard.press('Escape'); await page.mouse.up();
         assert.equal((await action('diagram')).text, beforeMarquee);
+        /* Showing the inspector after the page narrowed while it was hidden fits it to the new width. The fitting changes the size
+           of the inspector and the stage, which ResizeObservers watch, so it must not run inside a ResizeObserver report, or the
+           browser raises "ResizeObserver loop completed with undelivered notifications". Chromium raises that as an error event
+           that Playwright does not report as a page error, so the page listens for it itself. */
+        await page.evaluate(() => { window.resizeLoops = []; window.addEventListener('error', e => { if (/ResizeObserver loop/.test(e.message)) window.resizeLoops.push(e.message); }); });
+        const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const toggleInspector = () => page.evaluate(() => window.pudlCommands.run('toggle-inspector', null, document.querySelector('[data-applet]')));
+        await toggleInspector(); await page.waitForFunction(() => document.querySelector('.dg-inspector').hidden);
+        await page.setViewportSize({ width: 620, height: 950 }); await frames();
+        await toggleInspector(); await page.waitForFunction(() => !document.querySelector('.dg-inspector').hidden); await frames(); await frames();
+        assert.deepEqual(await page.evaluate(() => window.resizeLoops), []);
+        await page.setViewportSize({ width: 1400, height: 950 }); await frames();
         await action('new', { kind: 'd2', text: 'a -> b' });
         await page.locator('.dg-hit-shape').first().click();
         await page.getByRole('group', { name: 'Line Style', exact: true }).getByRole('button', { name: 'Dotted', exact: true }).click();
