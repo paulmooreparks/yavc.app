@@ -18,6 +18,29 @@ Key Bindings is an application-owned preferences dialog. It uses host `config.se
 
 ## Host capabilities
 
+### Required and optional service declarations
+
+An applet manifest's `needs` lists required services. An installer may refuse a host that lacks one. Its `wants` lists optional services; an installer must accept any well-formed name there, including a service it does not recognise or provide. These declarations are separate from the action capabilities described above. All four applets shipped by `cmd/yavc-content` currently have no `needs` entries and want `snapshot`, `fs`, `config` and `commandToolbar`.
+
+The code supports both revision-safe resource editing and reduced transient or legacy modes. A host that supplies `contentResources` must also supply `snapshot` version 2. An available `contentResourceAdapter` selected for resource editing has the same requirement. Editable resource sessions require `join()` to return a handle whose synchronous `flush()` acknowledges recovery writes. The shared resource-session loader rejects a resource authority without snapshot version 2, including for a read-only resource session. The read-only workspace skips joining; writable workspaces, Slides and Diagrams require the acknowledged handle. This conditional rule does not make snapshot mandatory for every supported mode.
+
+| Optional service | Applets and behavior when absent |
+| --- | --- |
+| `snapshot` | Editor and Docs can use their legacy browser/filesystem adapter without recovery; a portable mount with neither a resource authority nor that adapter cannot start. Slides and Diagrams can edit transient source without recovery. Reload cannot restore unsaved work in these reduced modes. Resource editing is refused when its required snapshot service or acknowledgement is absent. |
+| `fs` | All four can open, edit and save through their resource service without `fs`. File pickers, referenced-file reads and change subscriptions are unavailable unless their relevant methods are provided. Missing dependency reads produce a notice. Slides and Diagrams may use `fs` for legacy file access. |
+| `config` | All four use their default settings without persisted preferences. Current-instance settings still work; saved key-binding overrides and toolbar arrangements require the corresponding configuration methods. |
+| `commandToolbar` | All four retain their applet-provided toolbar and menu commands, but have no host-customisable toolbar. Editor and Docs draw their fallback toolbar; Slides and Diagrams return their own toolbar declarations. |
+| `fileResolution` | Editor and Docs can open resources directly without cross-applet dispatch. Editor tries this service when handing Markdown to Docs and otherwise opens the source locally. Open in Editor/Docs is unavailable without it. Slides and Diagrams do not currently read it. This service is optional but is not currently listed in the four manifests' `wants`. |
+| `documentWindows` | All four retain tabbed workspaces. A host may implement the capability or load the packaged adapter described in [the document window contract](document-window-contract.md). This optional service is not currently listed in `wants`. |
+
+The audit follows `content-kit/resource-session.js`, `text-workspace/workspace.js`, `slides/slides.js` and `diagrams/diagrams.js`. The lists cover the four content applets; site-only Files and Terminal are outside this package. No service moves between `wants` and `needs` in this change. Revision-safe saves still require the resource contract, including conditional writes; legacy file writers do not supply that contract.
+
+### Receiving-host change note
+
+Dinah, GK Companion and the Parks Computing engine on parkscomputing.com must accept optional names in `wants` whether or not they provide them, provide any services declared in `needs`, and honour the conditional resource/snapshot rule above. Dinah and GK Companion already accept unknown wanted names. Parks Computing engine v1.0.4 accepts only `snapshot`, `fs` and `config` and rejects unknown names under either declaration. Its loader must accept unknown `wants` before installing a package that names another optional service, including `commandToolbar`. That receiving-engine correction is separate from this package change.
+
+Each receiving host may optionally load `support/document-windows.js`, pass its object as `pudlHost.documentWindows`, and choose `single` or `tabbed` with the documented `yavc-document-grouping` meta element. Dinah opens its own document windows and can keep its implementation; other existing host implementations can also remain in use. Neither this helper nor the meta element is a host requirement.
+
 The optional document grouping capability is specified in `document-window-contract.md`. It controls whether opening another document stays in this workspace or requests a separate host window. Document operations synchronize the outgoing rich draft before its source owner changes. Recovery retains every supported per-document view, including Document and Preview.
 
 The resource, creation and recovery contracts remain in `content-resource-contract.md`, `content-creation-contract.md` and `content-recovery-contract.md`. They retain storage authority in the host. Opaque resource IDs are not treated as filenames; native-format checks use the returned display name. The optional Save As name check runs before a destination is committed.

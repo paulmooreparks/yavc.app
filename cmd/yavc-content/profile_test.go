@@ -86,6 +86,22 @@ func build(t *testing.T, name string) built {
 	return b
 }
 
+func TestDocumentWindowsSupportInBothProfiles(t *testing.T) {
+	source, err := os.ReadFile("../../internal/web/static/document-windows.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"full", "docs"} {
+		t.Run(profile, func(t *testing.T) {
+			b := build(t, profile)
+			const name = "support/document-windows.js"
+			if body, listed := b.files[name]; !listed || body != string(source) {
+				t.Fatal("manifest must list an unchanged copy of document-windows.js")
+			}
+		})
+	}
+}
+
 // The full package is what it was before profiles existed. Its manifest has no member for them and it has no list of omissions,
 // and asking for it by name gives the same bytes as not asking.
 func TestFullProfileHasNoProfileMembers(t *testing.T) {

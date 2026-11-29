@@ -271,7 +271,7 @@ func assemble(root, out, md, d2, profileName string) error {
 			}
 		}
 	}
-	for _, name := range []string{"yavc-util.js", "dialogs.js", "doc-tabs.js", "pudl-host-kit.js", "snapshot.js", "command-toolbar.js"} {
+	for _, name := range []string{"yavc-util.js", "dialogs.js", "doc-tabs.js", "pudl-host-kit.js", "snapshot.js", "command-toolbar.js", "document-windows.js"} {
 		if name == "yavc-util.js" && len(prof.omit) > 0 {
 			if err = writeUtilWithOmissions(filepath.Join(root, "internal", "web", "static", name), filepath.Join(out, "support", name), prof.omit); err != nil {
 				return err

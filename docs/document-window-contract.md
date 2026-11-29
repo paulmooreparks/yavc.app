@@ -15,6 +15,22 @@ The receiving mount's `accept` handler suppresses further routing while it consu
 
 The yavc host additionally exposes `initial(root)` to its snapshot adapter. A newly allocated window receives either its transferred snapshot or an explicit empty recovery seed. This prevents an old snapshot for a reused window key from leaking into a new document. The snapshot validator runs before the seed is adopted.
 
+## Packaged PUDL window adapter
+
+Both the full content package and the Docs-only profile ship `support/document-windows.js`, listed in their asset manifests. A receiving host may load this unchanged classic script instead of implementing the capability itself. Docs-only hosts can use separate Docs windows without installing the other editors. Loading the script defines `window.yavcDocumentWindows`; the host must pass that object as `pudlHost.documentWindows` before mounting the applets.
+
+The adapter calls `pudlWindows.state()`, `open()` and `raise()`, and `pudlApplets.start()`. Load PUDL's windows and applets components before using it. The host must define the application's numbered window instances and applet mounts, using PUDL's `.win[data-win]` window markup with a descendant `[data-applet="docs"]` (or `editor`, `slides`, `diagrams`). Window keys are the application id followed by `-2` through `-9` for additional instances. The adapter reads the document's grouping meta element and DOM window/mount state; it does not read yavc.app filesystem, configuration or server globals.
+
+The host chooses grouping with this element in its page head:
+
+```html
+<meta name="yavc-document-grouping" content="single">
+```
+
+`single` requests separate document windows. `tabbed` retains tabs, and an absent element defaults to `tabbed`. A mount outside a PUDL window also stays tabbed. Set the policy before applet startup, including recovery migration.
+
+The host still provides the resource and acknowledged snapshot services. Its snapshot adapter must consult `documentWindows.initial(root)` when allocating a receiving window: a returned wrapper supplies `value`, either the transferred recovery snapshot or null for an explicitly fresh window. When no wrapper exists it may restore the window's persisted recovery state. This keeps a reused window key from restoring an unrelated old document. See [the recovery contract](content-recovery-contract.md). Loading the window script alone supplies neither storage nor recovery acknowledgement.
+
 ## yavc.app policy
 
 The engine defaults to `-document-grouping single`. The deployment option `-document-grouping tabbed` retains multiple documents in each editing window. This policy is not an editing-mode control. Standalone applet pages use tabs, as they have no receiving document-window host.
