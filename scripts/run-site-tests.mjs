@@ -89,12 +89,23 @@ async function runOne(test, port) {
     /* One try on one port. */
     const started = Date.now(), data = mkdtempSync(join(tmpdir(), 'yavc-site-data-')), log = join(logs, test.name + '.log');
     let output = '', status = 'fail';
-    const host = spawn(server, ['-addr', '127.0.0.1:' + port, '-data', data, ...test.flags], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const diagnostics = process.env.SITE_DIAGNOSTICS === '1' ? join(logs, test.name + '-diagnostics') : null;
+    if (diagnostics) mkdirSync(diagnostics, { recursive: true });
+    const host = spawn(server, ['-addr', '127.0.0.1:' + port, '-data', data, ...test.flags, ...(diagnostics ? ['-test-request-log'] : [])], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let hostOutput = ''; host.stdout.on('data', d => { hostOutput += d; }); host.stderr.on('data', d => { hostOutput += d; });
     try {
         if (!await waitFor(port, host)) { output = 'The server did not start.\n' + hostOutput; }
         else {
             const env = { ...process.env, YAVC_CHROME_TEST_PORT: String(port), CANVAS_TEST_URL: 'http://127.0.0.1:' + port + '/' };
+            if (diagnostics) {
+                env.YAVC_LOAD_DIAGNOSTICS = diagnostics;
+                env.DEBUG = 'pw:browser';
+                if (engine === 'firefox') {
+                    // Mozilla's documented startup/hang logging, flushed before a crashed process exits.
+                    env.MOZ_LOG = 'timestamp,sync,rotate:20,nsHttp:5,cache2:5,nsSocketTransport:5,nsHostResolver:5';
+                    env.MOZ_LOG_FILE = join(diagnostics, 'firefox-network');
+                }
+            }
             const child = spawn(process.execPath, [join('scripts', test.name), engine], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
             child.stdout.on('data', d => { output += d; }); child.stderr.on('data', d => { output += d; });
             const timer = setTimeout(() => { output += '\nTimed out after ' + limit / 1000 + ' seconds.\n'; child.kill(); }, limit);

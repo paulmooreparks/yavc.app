@@ -33,6 +33,10 @@ on:
         description: How many site tests run at once in a round
         type: string
         default: '2'
+      diagnostics:
+        description: Record server requests, page events and Firefox network logging (invented fixtures only)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/stress.yml
@@ -83,6 +87,7 @@ jobs:
           SITE_JOBS: ${{ env.STRESS_JOBS }}
           PACKAGE_ENGINES: ${{ env.STRESS_ENGINE }}
           STRESS_LOGS: ${{ runner.temp }}/yavc-stress-logs
+          SITE_DIAGNOSTICS: ${{ inputs.diagnostics && '1' || '' }}
         run: |
           set -f
           if [ "$STRESS_KIND" = package ]; then
@@ -91,7 +96,7 @@ jobs:
             node scripts/stress-tests.mjs site "$STRESS_MINUTES" $STRESS_TESTS
           fi
       - name: Logs of the rounds that failed
-        if: failure()
+        if: failure() || inputs.diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: stress-logs

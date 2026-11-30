@@ -4,7 +4,8 @@ const port=process.env.YAVC_CHROME_TEST_PORT||'8459',out=path.join(os.tmpdir(),'
 const canvas=JSON.stringify({nodes:[{id:'a',type:'text',x:0,y:0,width:180,height:90,text:'Start ``` ~~~~ <script>window.injected=true</script>',yavc:{shape:'oval'}},{id:'b',type:'text',x:300,y:0,width:180,height:90,text:'Finish'}],edges:[{id:'ab',fromNode:'a',toNode:'b',label:'Next'}],unknown:{keep:true}});
 const call=(p,app,name,input={})=>p.evaluate(({app,name,input})=>pudlActions.run(`yavc.${app}/${name}@1`,input,{grant:'all'}),{app,name,input});
 (async()=>{await fs.mkdir(out,{recursive:true});for(const engine of process.argv.slice(2).length?process.argv.slice(2):['chromium','firefox','webkit']){
- const b=await pw[engine].launch({headless:true}),context=await b.newContext({viewport:{width:1500,height:1000}}),p=await context.newPage(),errors=[];p.setDefaultTimeout(30000);p.on('pageerror',e=>errors.push(e.message));let phase='copy';
+ const b=await pw[engine].launch({headless:true}),context=await b.newContext({viewport:{width:1500,height:1000}});require('./site-load-diagnostics.cjs').context(context);
+ const p=await context.newPage(),errors=[];p.setDefaultTimeout(30000);p.on('pageerror',e=>errors.push(e.message));let phase='copy';
  try{
   await p.goto(`http://diagrams.localhost:${port}/`);await p.locator('.cm-content').waitFor();await call(p,'diagrams','new',{kind:'canvas',text:canvas});
   await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>window.copied=text}}));await p.evaluate(()=>pudlCommands.run('copy-embed',null,document.querySelector('[data-applet="diagrams"]')));const embed=await p.evaluate(()=>copied);assert.ok(embed.startsWith('````canvas\n'));assert.ok(embed.includes(canvas));

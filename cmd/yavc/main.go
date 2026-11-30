@@ -33,6 +33,7 @@ func main() {
 	retain := flag.Duration("retain", 90*24*time.Hour, "how long a session lives unseen")
 	title := flag.String("title", "yavc.app", "the site's name")
 	grouping := flag.String("document-grouping", "single", "editing windows: single or tabbed")
+	requestTrace := flag.Bool("test-request-log", false, "test diagnostics: log request arrival, response status and handler finish")
 	flag.Parse()
 	if *grouping != "single" && *grouping != "tabbed" {
 		log.Fatal("document-grouping must be single or tabbed")
@@ -80,6 +81,9 @@ func main() {
 	base, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 	srv := s.HTTPServer(base, *addr)
+	if *requestTrace {
+		srv.Handler = logTestRequests(srv.Handler)
+	}
 	served := make(chan error, 1)
 	go func() {
 		log.Printf("yavc.app engine at http://%s for %s", *addr, *domain)

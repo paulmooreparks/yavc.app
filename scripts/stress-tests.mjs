@@ -8,7 +8,8 @@
 // Each round runs the named tests once through the usual runner (run-site-tests.mjs or run-package-tests.mjs), with the runner's own
 // environment (SITE_ENGINE, SITE_JOBS, PACKAGE_ENGINES and so on). A round's logs go to a folder of its own under STRESS_LOGS
 // (default: a new folder in the temporary folder). The logs of a round that passed are deleted, and those of a round that failed
-// are kept. A new round starts only while time is left, so the run ends within one round of the limit. The exit status is 1 when
+// are kept. SITE_DIAGNOSTICS=1 also keeps the first passing round as a comparison. A new round starts only while time is left,
+// so the run ends within one round of the limit. The exit status is 1 when
 // any round failed, which is the outcome a stress run is looking for, and 0 when every round passed.
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -45,7 +46,7 @@ let rounds = 0;
 console.log('Stress: ' + tests.join(' ') + ' (' + kind + ') for ' + minutes + ' minutes. Logs: ' + logs);
 while (Date.now() < deadline) {
     const result = await round(++rounds);
-    if (result.pass) { rmSync(result.roundLogs, { recursive: true, force: true }); }
+    if (result.pass) { if (process.env.SITE_DIAGNOSTICS !== '1' || rounds > 1) rmSync(result.roundLogs, { recursive: true, force: true }); }
     else {
         failures.push(result);
         console.log('Round ' + result.number + ' FAILED. Its logs are in ' + result.roundLogs);
