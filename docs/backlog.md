@@ -104,6 +104,18 @@ The defect was in the test, which raced a fixed time. It now reads the counter a
 
 In the run above, one 16-character edit at the start of a 342-page document took the pass counter from 3 to 15 in WebKit, and those passes kept the page busy for more than 8 s. That is not a cycle, since the page settled, but it may be a cost a person feels while typing in a long document. Measure layout passes and time per edit on the large documents of `test-document-layout-cycle.cjs` in each browser, and decide whether passes for consecutive keystrokes should be merged. The Software Director asked for this item and said it is not for the release of 30 November.
 
-## Firefox failure of test-canvas-embed.cjs, a second page that does not load (2026-11-30, open)
+## Firefox site job: a page that never fires its load event (2026-11-30, open)
 
-The Firefox site job failed on `test-canvas-embed.cjs` in the three-browser runs for v0.2.128 ([run 46314999902](https://github.com/paulmooreparks/yavc.app/actions/runs/46314999902)) and v0.2.129 ([run 46383849922](https://github.com/paulmooreparks/yavc.app/actions/runs/46383849922)). Both times the second page the test opens in the same browser context timed out after 30 s waiting for its load event: `http://editor.localhost` the first time and `http://docs.localhost` the second. The Firefox site job does not gate a release, so neither release waited for it. The cause is not yet known. The next step is a Firefox stress run of the test, with the server log and the network requests of the page that does not load.
+The Firefox site job failed in each of the last three three-browser runs on main, and each failure is a `page.goto` that timed out after 30 s waiting for the page's load event. Table 2 lists them. Because two different tests fail with the same timeout, the cause is more likely in the job, the runner's Firefox or the way the server answers Firefox than in either test. The Firefox site job does not gate a release, so no release waited for it.
+
+**Table 2** *Firefox Site Failures in the Three-Browser Runs on Main*
+
+| Run | For | Test | Page that did not load |
+|---|---|---|---|
+| [46314999902](https://github.com/paulmooreparks/yavc.app/actions/runs/46314999902) | v0.2.128 | `test-canvas-embed.cjs` | `http://editor.localhost/`, the second page in the context |
+| [46383849922](https://github.com/paulmooreparks/yavc.app/actions/runs/46383849922) | first run for v0.2.129 | `test-canvas-embed.cjs` | `http://docs.localhost/`, the second page in the context |
+| [46393093094](https://github.com/paulmooreparks/yavc.app/actions/runs/46393093094) | v0.2.129 | `test-footnote-continuations.cjs` | `http://localhost/applet/docs`, the first page of the test |
+
+*Note.* The ports are left out. Each test runs against its own fresh server.
+
+The cause is not yet known. The next step is a Firefox stress run of both tests, recording the server log and the network requests of the page that does not load, to find which request never completes.
