@@ -104,7 +104,7 @@ The defect was in the test, which raced a fixed time. It now reads the counter a
 
 In the run above, one 16-character edit at the start of a 342-page document took the pass counter from 3 to 15 in WebKit, and those passes kept the page busy for more than 8 s. That is not a cycle, since the page settled, but it may be a cost a person feels while typing in a long document. Measure layout passes and time per edit on the large documents of `test-document-layout-cycle.cjs` in each browser, and decide whether passes for consecutive keystrokes should be merged. The Software Director asked for this item and said it is not for the release of 30 November.
 
-## Firefox site job: a page that never fires its load event (2026-11-30, open)
+## Firefox site job: a page that never fires its load event (2026-11-30, closed after a stress run)
 
 The Firefox site job failed in each of the last three three-browser runs on main, and each failure is a `page.goto` that timed out after 30 s waiting for the page's load event. Table 2 lists them. Because two different tests fail with the same timeout, the cause is more likely in the job, the runner's Firefox or the way the server answers Firefox than in either test. The Firefox site job does not gate a release, so no release waited for it.
 
@@ -118,4 +118,6 @@ The Firefox site job failed in each of the last three three-browser runs on main
 
 *Note.* The ports are left out. Each test runs against its own fresh server.
 
-The cause is not yet known. The next step is a Firefox stress run of both tests, recording the server log and the network requests of the page that does not load, to find which request never completes.
+The one-hour Firefox stress run of both tests ([run 46410287521](https://github.com/paulmooreparks/yavc.app/actions/runs/46410287521)) passed 209 of 209 rounds without reproducing the hosted timeout. The item is closed under the one-hour stress rule. The cause remains unknown, and this closure makes no repair claim.
+
+In two Windows timeouts using Firefox 155.0 with Playwright 1.63.0, the first page of a fresh context committed, all 78 recorded requests finished, and neither DOMContentLoaded nor load was reported. These observations have not been tied to the hosted failures or to the 28 November COOP fault; the comparison and its limits are recorded in the [PR 328 evidence comment](https://github.com/paulmooreparks/yavc.app/pull/328#issuecomment-7333773442).
