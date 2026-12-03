@@ -17,7 +17,6 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 ## Other applets
 
-- **Back reloads the desktop page once the launcher has been opened.** Closing the About dialog, or going Back from a launcher category, returns to the launcher's address and the whole page is then loaded again, so every open window is drawn afresh. PUDL's regions module compares the address without its window fields with the one the page was drawn for, and the launcher's `start` and `start-mode` fields make the two differ. The page has no regions, so the module loads the address (`pudl-regions.js`, the `popstate` listener and `swap`). Seen in Chromium and WebKit with PUDL 0.112.0. `test-launcher.cjs` waits for that load in two places and will time out there when this is fixed; its comments say so. Found on 2026-11-28 while tracing the launcher test's lost execution context.
 
 ## Diagrams
 
