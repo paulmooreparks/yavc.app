@@ -1,5 +1,11 @@
 # Stem-to-stern review, November 2026
 
+## Launcher Back navigation, 2026-12-03
+
+The launcher reload defect recorded on 28 November was already fixed by PUDL 0.112.2 and bundled with PUDL 0.113.0 in PR 320. The regions module now leaves Back and Forward navigation on pages without regions to the host's own history handler. The desktop has no regions, so closing About or returning from a launcher category keeps its open windows in place.
+
+PR 320 also replaced both reload waits in `test-launcher.cjs` with checks that the same page survives. The current bundled PUDL 0.114.0 retains the fix. The unchanged launcher test passed locally in headless Chromium against a fresh build from ae223c9. The stale backlog entry is removed here; no application or test change is needed.
+
 ## Actions that change a document, and a host command with the selection, 2026-11-11
 
 All 99 actions of Editor, Docs, Slides and Diagrams now say `"changes": "document"` or `"changes": "none"` (decision 125, and decision 10 of `agents-design.md`). Each was decided from what it does: 49 change a document. The new commit rule `action-changes-declared` refuses an action of these applets that leaves it unsaid, one that declares `files.write` and claims to change nothing, and one that claims a change with a pure replay. A host's command can now stand in Review, be offered on a right-click, and be given the selection as a range of the document's text; `test-portable-workspace.cjs` covers the selection in Text view and on the page. A fallback that widened an unmappable selection to whole blocks was removed before release because no test could reach it.
