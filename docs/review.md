@@ -3,6 +3,11 @@
 ## PowerPoint export of multiple tables, 2026-12-08
 
 The PowerPoint writer used only the first table in each layout region. It now allocates space for every table in the region and checks that every table read from the slide was written. If they cannot fit or a layout cannot hold them, the export refuses with the slide number and layout rather than producing an incomplete deck. `test-slides-export-tables.cjs` failed on the original package with the second table missing; it now checks both tables' editable cells and separation in the slide XML, and the refusal for a title layout.
+## Visual insertion after Enter in Slides, 2026-12-08
+
+Clicking the last paragraph of a slide and immediately pressing End and Enter could insert an empty paragraph before the slide's heading. The browser's caret was in the last paragraph, but the page still held a node selection at the slide metadata. The key handler's selection synchronization only accepted an existing text selection, so Enter used the node selection and inserted at the beginning. Picture and Table commands then used that new paragraph. The page now reads a text selection after a pointer gesture made in the same document while that node was selected, provided the browser's caret belongs to the clicked element and both ends map to inline content. This consumes the gesture without replacing a cell selection or a structural selection made later.
+
+`test-slides-insert-selection.cjs` reproduces the Text-to-Visual edit, click, End, Enter and immediate menu insertion without pauses. The table was before the slide metadata on the original package; the fixed package places both Picture and Table after the intended paragraph. The existing selection synchronization test continues to protect the table's structural selections.
 
 ## Host-owned saves and document messages, 2026-12-08
 

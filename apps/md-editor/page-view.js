@@ -2459,7 +2459,7 @@ var schemaCache = null;
     }
     function rememberPointerSelection(event) {
       pointerSelection = !sourceStale && view && event.button === 0 && view.dom.contains(event.target)
-        ? { doc: view.state.doc, cell: selectionCell(event.target) } : null;
+        ? { doc: view.state.doc, cell: selectionCell(event.target), target: event.target, node: view.state.selection instanceof PM.NodeSelection ? view.state.selection : null } : null;
     }
     function domSelection() {
       var dom = view && view.root && view.root.getSelection ? view.root.getSelection() : null;
@@ -2471,8 +2471,9 @@ var schemaCache = null;
     function syncSelection() {
       if (!view || !on || view.composing || !view.hasFocus()) return;
       var current = view.state.selection;
-      // CellSelection and other structural selections stay with the table plugin.
-      if (!(current instanceof PM.TextSelection)) return;
+      // A click into text can leave a NodeSelection in the state until the next browser selection report. Other structural selections stay with their plugins.
+      var fromNode = current instanceof PM.NodeSelection && pointerSelection && pointerSelection.doc === view.state.doc && pointerSelection.node === current;
+      if (!(current instanceof PM.TextSelection) && !fromNode) return;
       var dom = domSelection();
       if (!dom || !view.dom.contains(dom.anchorNode) || !view.dom.contains(dom.focusNode)) return;
       if (PM.isInTable(view.state) && (!pointerSelection || pointerSelection.doc !== view.state.doc ||
@@ -2485,7 +2486,10 @@ var schemaCache = null;
       if (anchor === current.anchor && head === current.head) return;
       var doc = view.state.doc;
       if (anchor < 0 || head < 0 || anchor > doc.content.size || head > doc.content.size) return;
-      var next = PM.TextSelection.between(doc.resolve(anchor), doc.resolve(head));
+      var $anchor = doc.resolve(anchor), $head = doc.resolve(head);
+      if (fromNode && (!$anchor.parent.inlineContent || !$head.parent.inlineContent || !pointerSelection.target.contains(dom.anchorNode))) return;
+      if (fromNode) pointerSelection.node = null;
+      var next = PM.TextSelection.between($anchor, $head);
       if (!next.eq(current)) view.dispatch(view.state.tr.setSelection(next));
     }
     async function mirrorAt(from, to) {
