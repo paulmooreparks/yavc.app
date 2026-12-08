@@ -1268,6 +1268,23 @@ var schemaCache = null;
           return true;
         };
       }
+      /* End and Home on the last or first visual line of a textblock update ProseMirror's selection in the same keydown turn. Left to the
+         browser right after focus enters the editor, Firefox can fire ProseMirror's 20 ms focus timer before selectionchange and revert the
+         caret back to the clicked offset. Wrapped or multi-line blocks fall through to the browser when the caret is not on that line. */
+      function toLineEnd(atStart) {
+        return function (state, dispatch, view) {
+          var sel = state.selection;
+          if (!(sel instanceof PM.TextSelection) || !sel.$head.parent.isTextblock) return false;
+          var target = atStart ? sel.$head.start() : sel.$head.end();
+          if (sel.empty && sel.head === target) return false;
+          try {
+            var here = view.coordsAtPos(sel.head), there = view.coordsAtPos(target);
+            if (Math.abs(here.top - there.top) > 4 || Math.abs(here.bottom - there.bottom) > 4) return false;
+          } catch (err) { return false; }
+          if (dispatch) dispatch(state.tr.setSelection(PM.TextSelection.create(state.doc, target)).scrollIntoView());
+          return true;
+        };
+      }
       return [
         /* A key is handled with the selection the browser has now. A caret moved by the browser's own key (End, an arrow, a click) reaches the
            state on a later selectionchange event, and a key that follows it at once, as a script sends them, found the old selection and
@@ -1295,6 +1312,7 @@ var schemaCache = null;
           'Backspace': leaveEmptyItem,
           'Shift-Enter': lineBreak,
           'Mod-z': PM.undo, 'Mod-y': PM.redo, 'Mod-Shift-z': PM.redo,
+          'End': toLineEnd(false), 'Home': toLineEnd(true),
           'Mod-End': toEnd(false), 'Mod-Home': toEnd(true)
         }),
         PM.keymap(PM.baseKeymap),
