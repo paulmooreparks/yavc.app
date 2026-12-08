@@ -41,6 +41,7 @@ test-docs-export-collapsible.cjs
 test-docs-dialog-focus.cjs
 test-docs-save-as-name.cjs
 test-docs-renamed-file.cjs
+test-docs-review-fixes.cjs
 test-editor-panes.cjs
 test-editor-session.cjs
 test-editor-slides-resources.cjs

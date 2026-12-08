@@ -125,6 +125,7 @@
         var found = await window.yavcMdEditor.pictureData(path, pictures);
         return !found ? '' : found.url ? found.url : new Blob([found.bytes]);
     }
+    function refuse(message) { var err = new Error(message); err.refusal = true; return err; }
     async function prepare(options) {
         var source = String(options.text || ''), K = window.yavcMdEditor, engine = options.engine;
         if (new TextEncoder().encode(source).length > LIMIT) { throw new Error('Document exports are limited to 1 MiB of Markdown.'); }
@@ -177,7 +178,7 @@
                 });
             }
         }
-        if (fragment.querySelector('.sc-problem,.sc-glyph,.dinah-diagram-placeholder,[data-diagram-src],[data-applet],iframe,video,audio,svg,canvas,math,details,code[data-code-src]')) { throw new Error('This document contains an invalid shortcode, diagram, glyph, embedded app, SVG, interactive element or external code listing that this export cannot represent yet.'); }
+        if (fragment.querySelector('.sc-problem,.sc-glyph,.dinah-diagram-placeholder,[data-diagram-src],[data-applet],iframe,video,audio,svg,canvas,math,details,code[data-code-src]')) { throw refuse('This document contains an invalid shortcode, diagram, glyph, embedded app, SVG, interactive element or external code listing that this export cannot represent yet.'); }
         var pictures = new Map();
         fragment.querySelectorAll('img').forEach(function (img) { pictures.set(img, { source: img.getAttribute('src'), path: img.dataset.attachment }); img.removeAttribute('src'); img.removeAttribute('srcset'); img.removeAttribute('loading'); });
         var boundary = document.createElement('div'), surface = document.createElement('div');
@@ -245,7 +246,7 @@
             [surface].concat(Array.from(surface.querySelectorAll('*'))).forEach(function (element) {
                 var css = getComputedStyle(element);
                 if (css.display === 'none') { return; }
-                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) && !(trustedNotes.has(element)&&css.display==='grid') || css.float !== 'none' || css.columnCount !== 'auto' && +css.columnCount > 1 || css.columnWidth !== 'auto' || +css.opacity !== 1) { throw new Error('This document uses a layout that Office export cannot represent yet.'); }
+                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) && !(trustedNotes.has(element)&&css.display==='grid') || css.float !== 'none' || css.columnCount !== 'auto' && +css.columnCount > 1 || css.columnWidth !== 'auto' || +css.opacity !== 1) { throw refuse('This document uses a layout that Office export cannot represent yet.'); }
             });
             var blocks = [],notes=[];
             function children(parent, target) { parent.childNodes.forEach(function (node) { block(node, target); }); }
@@ -264,10 +265,10 @@
                 }
                 if (node.matches('table')) {
                     var rows = Array.from(node.rows).map(function (row) { return Array.from(row.cells).map(function (cell) {
-                        if (cell.colSpan !== 1 || cell.rowSpan !== 1) { throw new Error('Merged table cells are not supported by document export.'); }
+                        if (cell.colSpan !== 1 || cell.rowSpan !== 1) { throw refuse('Merged table cells are not supported by document export.'); }
                         return { runs: inline(cell), style: typography(cell), rtl: getComputedStyle(cell).direction === 'rtl' };
                     }); });
-                    if (rows.length && rows.some(function (r) { return r.length !== rows[0].length; })) { throw new Error('Export tables must be rectangular.'); }
+                    if (rows.length && rows.some(function (r) { return r.length !== rows[0].length; })) { throw refuse('Export tables must be rectangular.'); }
                     if (rows.length) { target.push({ kind: 'table', rows: rows }); } return;
                 }
                 if (node.matches('ul,ol')) {
@@ -281,11 +282,11 @@
                 }
                 if (node.matches('blockquote')) { var quoted = []; children(node, quoted); if (quoted.length) { target.push({ kind: 'quote', blocks: quoted }); } return; }
                 var css = getComputedStyle(node);
-                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) || css.float !== 'none') { throw new Error('This document uses a layout that Office export cannot represent yet.'); }
+                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) || css.float !== 'none') { throw refuse('This document uses a layout that Office export cannot represent yet.'); }
                 children(node, target);
             }
             children(surface, blocks);
-            noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw new Error('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw new Error('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
+            noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw refuse('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw refuse('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
             return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: collapsible ? ['Collapsible sections are exported open, without their frame.'] : [], pdfWarnings: ['PDF uses Roboto instead of the document font.'] };
         } finally { if (controller) { controller.destroy(); } boundary.remove(); }
     }

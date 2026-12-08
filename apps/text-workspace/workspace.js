@@ -1042,7 +1042,7 @@
                     var printable = err.rightToLeft && commandExists('print-document');
                     say('Download as ' + format.toUpperCase() + ': ' + err.message + (printable ? ' Or print it and choose Save as PDF, which lays Hebrew and Arabic out correctly.' : ''), 'warn');
                     retryButton(printable && function () { return printDocument(); }, 'Print');
-                } else if(err.name!=='AbortError')say('The document could not be exported: ' + err.message, true);else say('Export cancelled.'); }
+                } else if(err.name!=='AbortError')say('The document could not be exported: ' + err.message, 'problem');else say('Export cancelled.'); }
         }
 
         /* === Dialogs ====================================================== */
@@ -1672,12 +1672,12 @@
             catch (err) { say(err.message, true); }
         }
         async function insertFootnote() {
-            var t=current();if(!t||t.readOnly||t.lang!=='markdown')return;
+            var t=current();if(!t||t.readOnly||t.lang!=='markdown'||readsAsPreview())return;
             var m=await mdEngine();
-            if(destroyed||current()!==t||t.readOnly)return;
+            if(destroyed||current()!==t||t.readOnly||readsAsPreview())return;
             if(pageActive()&&!await visual.api.prepareEdit())return;
             var rich=pageActive()?visual.api.footnoteSelection():null,text=view.state.doc.toString(),selection=view.state.selection;
-            function unchanged(){return !destroyed&&current()===t&&!t.readOnly&&view.state.doc.toString()===text&&(rich?rich.current():view.state.selection.eq(selection));}
+            function unchanged(){return !destroyed&&current()===t&&!t.readOnly&&!readsAsPreview()&&view.state.doc.toString()===text&&(rich?rich.current():view.state.selection.eq(selection));}
             if(!unchanged())return;
             if(pageActive()&&!rich){say('Place the caret in a paragraph before inserting a footnote.',true);return;}
             var tree=m.doc(text),used=new Set();function collect(node){if(node.attrs&&node.attrs.label)used.add(node.attrs.label);(node.content||[]).forEach(collect);}collect(tree);
@@ -1907,6 +1907,11 @@
             mode = resolvedView(t, mode);
             viewMode = mode;
             if (mode !== 'text' && mode !== 'split') { closeGoLine(false); }
+            if (readsAsPreview()) {
+                if (visualFind && !visualFind.dom.hidden) { visualFind.dom.hidden = true; el.findPlace.hidden = true; }
+            } else if (readFindBar && !readFindBar.hidden) {
+                readFindBar.hidden = true; el.findPlace.hidden = true;
+            }
             if (t) t.view = mode;
             commandsChanged();
             root.classList.toggle('ed-previewing', mode !== 'text');
@@ -1962,7 +1967,7 @@
                     if (gen !== visual.gen) { return; }
                     /* Split keeps the page; the text beside it opens at the page's place. */
                     showPlace(place, t);
-                    if (!el.findPlace.hidden && lastFind) { pageFind.set(lastFind); visualFind.refresh(); }
+                    if (!el.findPlace.hidden && visualFind && !visualFind.dom.hidden && lastFind) { pageFind.set(lastFind); visualFind.refresh(); }
                     say('');
                     visual.api.repaginate();
                     /* A page just turned on opened at the text's caret; now that it is shown, bring that into view. */
@@ -2095,8 +2100,9 @@
            listings and applets drawn, and blocks that did not change kept. */
         function drawBlocks(target, blocks) { window.yavcMdEditor.drawBlocks(target, blocks, { pictures: picturesHost(), applets:false }); wireReview(target); }
         var INSERTS = window.yavcMdEditor ? window.yavcMdEditor.INSERTS : [], SHORTCODES = window.yavcMdEditor ? window.yavcMdEditor.SHORTCODES : [];
-        /* Where a format or an insert goes: the page in Visual, the text
-           in Text and Preview, and in Split whichever has the keyboard. */
+        /* Where a format or an insert goes: the page in Visual and Document,
+           the text in Text, and in Split whichever has the keyboard. Preview
+           is read-only. */
         function editCtx() {
             return {
                 identity: current, signal: styleLifetime.signal,
@@ -2104,7 +2110,7 @@
                 styleScope: function () { return el.page.getAttribute('data-md-style') || ''; },
                 page: function () { return visual.api; }, text: function () { return view; },
                 onPage: function () { return formatsThePage(); },
-                readOnly: function () { var t = current(); return !t || t.lang !== 'markdown' || !!t.readOnly; },
+                readOnly: function () { var t = current(); return !t || t.lang !== 'markdown' || !!t.readOnly || readsAsPreview(); },
                 blockStyle: blockStyle, classes: function () { return documentStyles ? documentStyles.state().classes : []; }, say: say, pictures: picturesHost
             };
         }
@@ -2271,6 +2277,8 @@
         };
         function openPageFind() {
             if (!visualFind) { visualFind = findBar(pageFind); el.findPlace.appendChild(visualFind.dom); }
+            if (readFindBar) { readFindBar.hidden = true; }
+            visualFind.dom.hidden = false;
             el.findPlace.hidden = false;
             var q = lastFind || (view ? CM.getSearchQuery(view.state) : null);
             if (q && q.search) { visualFind.show(q); pageFind.set(q); }
@@ -2290,9 +2298,9 @@
         function openReadFind() {
             if (!readFindBar) {
                 readFindBar = document.createElement('div'); readFindBar.className = 'ed-read-find'; readFindBar.setAttribute('role', 'search');
-                readFindBar.innerHTML = '<label class="form-label" for="read-find-' + n + '">Find</label><input class="input" id="read-find-' + n + '" type="search" data-role="read-find-input" autocomplete="off" spellcheck="false">' +
+                readFindBar.innerHTML = '<label class="form-label" for="read-find-' + n + '">Find</label><input class="form-input" id="read-find-' + n + '" type="search" data-role="read-find-input" autocomplete="off" spellcheck="false">' +
                     '<button class="btn" type="button" data-role="read-find-previous">Previous</button><button class="btn" type="button" data-role="read-find-next">Next</button>' +
-                    '<span class="ed-read-find-count" data-role="read-find-count" role="status" aria-live="polite"></span><button class="btn" type="button" data-role="read-find-close">Close</button>';
+                    '<span class="ed-read-find-count num" data-role="read-find-count" role="status" aria-live="polite"></span><button class="btn" type="button" data-role="read-find-close">Close</button>';
                 el.findPlace.appendChild(readFindBar);
                 var input = readFindBar.querySelector('input'), count = readFindBar.querySelector('[data-role="read-find-count"]'), at = -1, hits = [];
                 function collect() {
@@ -2320,10 +2328,12 @@
                 readFindBar.querySelector('[data-role="read-find-previous"]').addEventListener('click', function () { go(-1); });
                 readFindBar.querySelector('[data-role="read-find-close"]').addEventListener('click', function () { el.findPlace.hidden = true; el.scroll.focus(); });
             }
+            if (visualFind) { visualFind.dom.hidden = true; }
+            readFindBar.hidden = false;
             el.findPlace.hidden = false; readFindBar.querySelector('input').focus(); readFindBar.querySelector('input').select();
         }
-        /* A read-only instance has no editing surface to carry the key for Find, so the key is taken at its root, and only for a press whose target is inside it. */
-        function onReadKey(event) { if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && String(event.key).toLowerCase() === 'f') { event.preventDefault(); openReadFind(); } }
+        /* A read-only instance or Preview view has no editing surface to hold the key for Find, so the key is taken at its root, and only for a press whose target is inside it. */
+        function onReadKey(event) { if ((readMode || readsAsPreview()) && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && String(event.key).toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); openReadFind(); } }
         /* A link to a heading in the same note is followed inside the instance: the browser would take the page to the first element with that id, which with several notes on one page may be
            in another, and would leave the keyboard on the page's body, where the instance gets no key. */
         function onReadLink(event) {
@@ -2333,10 +2343,11 @@
             if (target) { el.scroll.scrollTop += target.getBoundingClientRect().top - el.scroll.getBoundingClientRect().top; }
             el.scroll.focus({ preventScroll: true });
         }
-        if (readMode) { root.addEventListener('keydown', onReadKey); root.addEventListener('click', onReadLink); }
+        root.addEventListener('keydown', onReadKey);
+        if (readMode) { root.addEventListener('click', onReadLink); }
         function openFind() {
             closeGoLine(false);
-            if (readMode) { openReadFind(); return; }
+            if (readMode || readsAsPreview()) { openReadFind(); return; }
             if (formatsThePage() && pageActive()) { openPageFind(); return; }
             if (!view) { return; }
             if (lastFind && !CM.getSearchQuery(view.state).search) {
@@ -2366,10 +2377,10 @@
             var on = !!(mode === 'visual' || mode === 'split' || (t && t.lang === 'markdown' && !t.readOnly));
             if (on !== formatOffered) { formatOffered = on; commandsChanged(); if (window.pudlMenubar) { window.pudlMenubar.refresh(); } }
         }
-        /* The formatting goes to the page in Visual, to the text in Text and
-           Preview, and in Split to whichever has the keyboard, the text when
-           it does and the page otherwise. A toolbar button keeps the
-           keyboard where it was, so Split can still tell. */
+        /* The formatting goes to the page in Visual and Document, to the text
+           in Text, and in Split to whichever has the keyboard, the text when
+           it does and the page otherwise. Preview is read-only. A toolbar
+           button keeps the keyboard where it was, so Split can still tell. */
         var editingCommands = null, editingPane = 'visual';
         root.addEventListener('focusin', function (e) {
             if (e.target.closest('.cm-editor')) editingPane = 'text';
@@ -2423,32 +2434,36 @@
         function insertItems() {
             var custom=customShortcodes(),names=JSON.stringify(custom.map(function(s){return s.name;})),mounted=!!(F&&F.mounted);
             if(insertCache&&insertCache.inserts===INSERTS&&insertCache.authored===SHORTCODES&&insertCache.catalog===shortcodes&&insertCache.names===names&&insertCache.mounted===mounted)return insertCache.items;
-            var items = INSERTS.map(function (i) { return { id: i.id, label: i.label, run: function () { insertBlock(i); } }; });
+            var disabled = function () { var t = current(); return !CM || !view || !t || !!t.readOnly || readsAsPreview(); };
+            var reason = function () { var t = current(); return readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : undefined; };
+            var items = INSERTS.map(function (i) { return { id: i.id, label: i.label, disabled: disabled, reason: reason, run: function () { insertBlock(i); } }; });
             items.push('-');
-            SHORTCODES.forEach(function (i) { items.push({ id: i.id, label: i.label, run: function () { insertBlock(i); } }); });
-            if (custom.length) { items.push('-'); custom.forEach(function (s) { items.push({ id: 'insert-custom-' + s.name, label: s.name, run: function () { insertCustom(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } }); }); }
+            SHORTCODES.forEach(function (i) { items.push({ id: i.id, label: i.label, disabled: disabled, reason: reason, run: function () { insertBlock(i); } }); });
+            if (custom.length) { items.push('-'); custom.forEach(function (s) { items.push({ id: 'insert-custom-' + s.name, label: s.name, disabled: disabled, reason: reason, run: function () { insertCustom(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } }); }); }
             if (shortcodes && (F && F.mounted || hostEntries)) {
                 var extra=shortcodes.filter(function (s) { return !s.builtin && !s.managed && s.name !== 'column'; }).sort(function (a, b) {
                     return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
                 });if(extra.length)items.push('-');extra.forEach(function (s) {
-                    items.push({ id: 'insert-' + s.name, label: s.title, run: function () { insertShortcode(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } });
+                    items.push({ id: 'insert-' + s.name, label: s.title, disabled: disabled, reason: reason, run: function () { insertShortcode(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } });
                 });
             }
             insertCache={inserts:INSERTS,authored:SHORTCODES,catalog:shortcodes,names:names,mounted:mounted,items:items};
             return items;
         }
         async function insertCustom(name) {
-            var t = current(), source = view.state.doc.toString(), m = await documentEngine();
-            if (destroyed || styleLifetime.signal.aborted || current() !== t || view.state.doc.toString() !== source) { return; }
+            var t = current(); if (!t || t.readOnly || readsAsPreview()) { return; }
+            var source = view.state.doc.toString(), m = await documentEngine();
+            if (destroyed || styleLifetime.signal.aborted || current() !== t || t.readOnly || readsAsPreview() || view.state.doc.toString() !== source) { return; }
             var src = await window.yavcMacroTools.ask(m, name, null, picturesHost()), metadata = window.yavcMacroTools.metadata(m).find(function (item) { return item.name === name; });
-            if (!src || current() !== t || view.state.doc.toString() !== source) { return; }
+            if (!src || current() !== t || t.readOnly || readsAsPreview() || view.state.doc.toString() !== source) { return; }
             if (formatsThePage()) { visual.api.insertShortcode(metadata.kind, src); }
             else { insertText(metadata.kind === 'inline' ? src : '\n' + src + '\n'); }
         }
         async function insertShortcode(name) {
+            var owner=current(); if (!owner || owner.readOnly || readsAsPreview()) { return; }
             var s = (shortcodes || []).find(function (x) { return x.name === name; });
             if (!s) { return; }
-            var owner=current(),onPage=formatsThePage(),api=visual.api;
+            var onPage=formatsThePage(),api=visual.api;
             if(onPage && !await api.prepareEdit()) return;
             if(destroyed||current()!==owner||onPage!==formatsThePage())return;
             var doc=view.state.doc,selection=view.state.selection,stable=onPage?api.insertionTarget():function(){return view.state.doc===doc&&view.state.selection.eq(selection);};
@@ -3019,7 +3034,7 @@
         }
         function insertText(text, format) {
             var t = current();
-            if (!t || t.readOnly) { say('This file is read-only, so nothing can be added to it.', true); return; }
+            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : 'This file is read-only, so nothing can be added to it.', true); return; }
             if (format === 'plain') {
                 if (formatsThePage()) { return visual.api.insertPlain(text); }
                 var from = view.state.selection.main.from;
@@ -3037,7 +3052,7 @@
            kept. Either is added if the page has none. */
         async function stampModified() {
             var t = current();
-            if (!t || t.readOnly) { say('This file is read-only, so its date can\'t be changed.', true); return; }
+            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : 'This file is read-only, so its date can\'t be changed.', true); return; }
             if(formatsThePage()&&pageActive()){await visual.api.sync();if(destroyed||current()!==t)return;}
             var doc = view.state.doc.toString(), eol = /\r\n/.test(doc) ? '\r\n' : '\n', change, stamp;
             if (t.lang === 'markdown') {
@@ -3102,6 +3117,9 @@
         }
         function commandTable() {
             var ready = !!(CM && view), tab = current(), editable = !!(tab && !tab.readOnly);
+            var noViewEdit = function () { return !ready || !editable || readsAsPreview(); };
+            var formatReason = function () { return readsAsPreview() && editable ? 'Switch to an editable view to format.' : undefined; };
+            var insertReason = function () { return readsAsPreview() && editable ? 'Switch to an editable view to insert.' : undefined; };
             function key(name, builtIn) { return function () { return (ready && shortcutFor(name)) || (builtIn ? keyLabel(builtIn) : undefined); }; }
             function cmd(id, label, glyph, run, more) {
                 return Object.assign({ id: id, label: label, glyph: glyph || undefined, shortcut: key(id, more && more.builtIn),
@@ -3150,16 +3168,16 @@
                 cmd('export-pdf', 'Download as PDF', 'download', function () { return downloadDocument('pdf'); }, { hidden:function () {return !isDocs;}, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }),
                 cmd('undo', 'Undo', 'yavc-undo', function () { return editing().history('undo'); }, { builtIn: 'Mod-z', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('undo'); } }),
                 cmd('redo', 'Redo', 'yavc-redo', function () { return editing().history('redo'); }, { builtIn: 'Mod-y', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('redo'); } }),
-                cmd('find', readMode ? 'Find…' : 'Find and Replace…', 'search', openFind, { builtIn: 'Mod-f' }),
+                cmd('find', readMode ? 'Find…' : 'Find and Replace…', 'search', openFind, { builtIn: 'Mod-f', label: function () { return readMode || readsAsPreview() ? 'Find…' : 'Find and Replace…'; } }),
                 cmd('json-format', 'Format Source', 'code', function () { if (lsp) { lsp.format(view); } }, { shortcut: 'Shift+Alt+F', hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !editable || !lsp; } }),
                 cmd('language-restart', 'Restart Language Assistance', 'reload', function () { if (lsp) { lsp.restart(); view.dispatch({ effects: lspComp.reconfigure(languageAssistance(current())) }); } }, { hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !ready || !lsp; } }),
                 cmd('go-to-line', 'Go to Line…', null, goToLine, { builtIn: 'Mod-Alt-g' }),
                 cmd('toggle-wrap', 'Wrap Lines', 'yavc-wrap', function () { setWrap(!wrapOn, true); }, { checked: function () { return wrapOn&&!longLinesActive(); },disabled:function(){return !ready||longLinesActive();},reason:'Line wrapping is unavailable while a line exceeds 65,536 characters.' }),
-                cmd('insert-timestamp', 'Insert Date and Time', null, COMMANDS['insert-timestamp'], { disabled: function () { return !ready || !editable; } }),
-                cmd('insert-date', 'Insert Date', null, COMMANDS['insert-date'], { disabled: function () { return !ready || !editable; } }),
-                cmd('stamp-modified', 'Update Last-Modified', null, stampModified, { disabled: function () { return !ready || !editable; } }),
+                cmd('insert-timestamp', 'Insert Date and Time', null, COMMANDS['insert-timestamp'], { disabled: noViewEdit, reason: insertReason }),
+                cmd('insert-date', 'Insert Date', null, COMMANDS['insert-date'], { disabled: noViewEdit, reason: insertReason }),
+                cmd('stamp-modified', 'Update Last-Modified', null, stampModified, { disabled: noViewEdit, reason: insertReason }),
                 cmd('key-bindings', 'Key Bindings…', null, editKeys),
-                cmd('insert', 'Other', 'more', null, { items: insertItems, hidden: function () { return !formatOffered; }, shortcut: undefined }),
+                cmd('insert', 'Other', 'more', null, { items: insertItems, hidden: function () { return !formatOffered; }, disabled: noViewEdit, reason: insertReason, shortcut: undefined }),
                 cmd('source', 'Edit the Source', 'code', openSource, { hidden: function () { return !sourceOffered; } }),
                 cmd('open-other',isDocs?'Open in Editor':'Open in Docs',isDocs?'code':'document',openInOther,{hidden:function () {return !H.fileResolution || !H.fileResolution.open || !tab || !/\.(md|markdown)$/i.test(tab.name) || /\.slides\.md$/i.test(tab.name);}}),
                 cmd('preview', 'Preview', 'new-window', preview, { hidden: function () { return !siteUrl; } }),
@@ -3174,6 +3192,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             FORMATS.forEach(function (f) {
                 table.push(cmd(f[0], f[1], f[2], function () { applyFormat(f[0]); }, {
                     shortcut: f[3] ? keyLabel(f[3]) : undefined, hidden: function () { return !formatOffered; }, glyphOnly: true,
+                    disabled: noViewEdit, reason: f[0] === 'link' ? insertReason : formatReason,
                     checked: f[0] === 'quote' ? function () { return window.yavcMdEditor.quoteState(editCtx()); } : undefined
                 }));
             });
@@ -3182,11 +3201,11 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                hidden where there is nothing to format, so its key does
                nothing there either. */
             var unformatted = function () { return !formatOffered; }, noEdit = function () { return !ready || !editable; };
-            table.push({ id: 'style', label: 'Paragraph Style', hidden: unformatted, disabled: noEdit,
+            table.push({ id: 'style', label: 'Paragraph Style', hidden: unformatted, disabled: noViewEdit, reason: formatReason,
                 current: function () { var s = blockStyle(), f = STYLES.find(function (x) { return x[0] === s; }); return f ? f[1] : null; },
                 items: STYLES.map(function (s) {
                     return { id: s[0], label: s[1], shortcut: keyLabel(s[2]), choice: 'ed-style', value: s[0],
-                        checked: function () { return blockStyle() === s[0]; }, hidden: unformatted, disabled: noEdit,
+                        checked: function () { return blockStyle() === s[0]; }, hidden: unformatted, disabled: noViewEdit, reason: formatReason,
                         run: function () { applyFormat(s[0]); } };
                 }) });
             if (isDocs) {
@@ -3200,8 +3219,8 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                         run: function () { if (!noDirection()) return visual.api.run('paragraph-direction', choice[0]); } }; }) });
             }
             if (window.yavcMdEditor) {
-                table.push(window.yavcMdEditor.tableCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
-                table.push(window.yavcMdEditor.boxCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
+                table.push(window.yavcMdEditor.tableCommand(editCtx(), { hidden: unformatted, disabled: noViewEdit, reason: insertReason }));
+                table.push(window.yavcMdEditor.boxCommand(editCtx(), { hidden: unformatted, disabled: noViewEdit, reason: insertReason }));
             } else {
                 /* The host draws menus before the lazy kit has loaded. Keep
                    their command ids present until their implementations arrive. */
@@ -3228,7 +3247,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             table.push(cmd('print-document', 'Print…', 'yavc-print', printDocument, { hidden: unformatted, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }));
             table.push(cmd('stylesheet', 'Document Stylesheet…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B', hidden: unformatted, disabled: noEdit }));
             table.push(cmd('custom-shortcodes', 'Custom Shortcodes…', 'code', editDefinitions, { hidden: unformatted, disabled: noEdit }));
-            table.push(cmd('footnote','Footnote…','comments',insertFootnote,{hidden:unformatted,disabled:noEdit}));
+            table.push(cmd('footnote','Footnote…','comments',insertFootnote,{hidden:unformatted,disabled:noViewEdit,reason:insertReason}));
             table.push(cmd('shared-stylesheet', 'Edit Shared Stylesheet…', 'file', function () { return editStyles(true); }, { hidden: unformatted,
                 disabled: function () { return noEdit() || !/^~\/.+\.css$/i.test(currentSharedStyle) || !(window.pudlHost && window.pudlHost.fs && window.pudlHost.fs.writeText); },
                 reason: 'Choose a home-folder CSS file in Document Stylesheet first. This host also needs a writable file service.' }));
