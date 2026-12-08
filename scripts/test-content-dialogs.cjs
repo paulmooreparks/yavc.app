@@ -13,11 +13,22 @@ async function drawingIdle(p){await p.waitForFunction(()=>{const place=Array.fro
  const a=layer.getBoundingClientRect(),b=img.getBoundingClientRect();return ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<1);});}
 // A straight vertical or horizontal connection has a box of zero width or height, which Playwright counts as not visible, so a connection is
 // clicked at the middle of its path, after checking that the path is the topmost element there, which is what Playwright's own check confirms.
-async function pick(p,target,selected){await drawingIdle(p);
- if(target.includes('dg-hit-line')){const at=await p.locator(target).first().evaluate(path=>{const svg=path.ownerSVGElement,m=path.getScreenCTM(),q=path.getPointAtLength(path.getTotalLength()/2),pt=svg.createSVGPoint();pt.x=q.x;pt.y=q.y;const s=pt.matrixTransform(m);return {x:s.x,y:s.y,top:document.elementFromPoint(s.x,s.y)===path};});
+// A click that selects nothing has happened once in 107 hosted rounds (stress run 48037695048, docs/backlog.md), with no cause in its log. So each
+// pick records the pointer events on the drawing and, only when the selection does not come, prints them with the layer, the picture, the drawing's
+// selection and the modes that can take a click (connecting, placing, panning, dragging), so that the next failure says why.
+function watchPick(){window.pickLog=[];if(window.pickWatching)return;window.pickWatching=true;
+ const name=n=>n&&n.getAttribute?(n.tagName+'.'+String(n.getAttribute('class')||'').split(' ').join('.')).slice(0,60):String(n);
+ for(const t of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','click'])document.addEventListener(t,e=>{const place=Array.from(document.querySelectorAll('.dg-editable')).find(n=>n.offsetParent!==null),l=place&&place.querySelector(':scope > .dg-layer');window.pickLog.push({t,at:Math.round(performance.now()),target:name(e.target),x:Math.round(e.clientX||0),y:Math.round(e.clientY||0),layerIn:!!(l&&l.isConnected),busy:place&&place.getAttribute('aria-busy'),selected:Array.from(document.querySelectorAll('.dg-hit.is-selected')).map(name)});},{capture:true});}
+function pickState(at){const root=document.querySelector('[data-applet]'),place=Array.from(document.querySelectorAll('.dg-editable')).find(n=>n.offsetParent!==null);
+ const r=n=>n?(b=>[Math.round(b.left),Math.round(b.top),Math.round(b.width),Math.round(b.height)])(n.getBoundingClientRect()):null,layer=place&&place.querySelector(':scope > .dg-layer'),img=place&&place.querySelector(':scope > img.sc-diagram-image');
+ return {log:window.pickLog,rootClasses:root&&String(root.className),placeClasses:place&&String(place.className),busy:place&&place.getAttribute('aria-busy'),layer:r(layer),layerIn:!!(layer&&layer.isConnected),img:r(img),
+  atPoint:at?(n=>n&&(n.tagName+'.'+String(n.getAttribute('class')||'')).slice(0,60))(document.elementFromPoint(at.x,at.y)):null,selected:Array.from(document.querySelectorAll('.dg-hit.is-selected')).map(n=>String(n.getAttribute('class'))),
+  dialogs:Array.from(document.querySelectorAll('dialog[open]')).map(d=>(d.querySelector('h1,h2,h3')||{}).textContent),status:Array.from(document.querySelectorAll('[role=status],[role=alert],.toast')).map(n=>n.textContent.trim()).filter(Boolean).slice(0,4),active:document.activeElement&&String(document.activeElement.className).slice(0,60)};}
+async function pick(p,target,selected){await drawingIdle(p);await p.evaluate(watchPick);let at=null;
+ if(target.includes('dg-hit-line')){at=await p.locator(target).first().evaluate(path=>{const svg=path.ownerSVGElement,m=path.getScreenCTM(),q=path.getPointAtLength(path.getTotalLength()/2),pt=svg.createSVGPoint();pt.x=q.x;pt.y=q.y;const s=pt.matrixTransform(m);return {x:s.x,y:s.y,top:document.elementFromPoint(s.x,s.y)===path};});
   assert.equal(at.top,true,'something covers the middle of the connection');await p.mouse.click(at.x,at.y);}
  else await p.locator(target).first().click();
- await p.waitForFunction(s=>!!document.querySelector(s),selected,{timeout:5000}).catch(()=>{throw new Error('one click on '+target+' did not select it');});}
+ await p.waitForFunction(s=>!!document.querySelector(s),selected,{timeout:5000}).catch(async()=>{const state=await p.evaluate(pickState,at).catch(e=>({unreadable:e.message}));throw new Error('one click on '+target+' did not select it. At the failure: '+JSON.stringify(state));});}
 const command=(p,id)=>p.evaluate(id=>{window.contentDialogCommand=pudlCommands.run(id,null,document.querySelector('[data-applet]'));},id);
 async function review(p,app,id,engine){
  const dialog=p.locator('dialog[open]').last();await dialog.waitFor();
