@@ -51,6 +51,11 @@
      Markdown keeps that Markdown in a data attribute. */
   var place = { uid: { default: null }, gap: { default: null }, src: { default: null }, canonical: { default: null } };
   function withPlace(attrs) { return Object.assign({}, place, attrs || {}); }
+  function paragraphDirection(raw) {
+      var match = /^[ \t]*dir=(?:"(ltr|rtl)"|'(ltr|rtl)'|(ltr|rtl))[ \t]*$/.exec(raw || '');
+      return match ? match[1] || match[2] || match[3] : 'auto';
+  }
+
   function jsonAttr(d, name) {
     var v = d.getAttribute(name);
     if (!v || v.length > 262144) return null;
@@ -169,7 +174,9 @@ var schemaCache = null;
            read; where it could not, the engine writes text in brackets
            without an escape (decision 118). The default is the careful one. */
         doc: { content: 'block+', attrs: { front: { default: '' }, tail: { default: '\n' }, crlf: { default: false }, refs: { default: true } } },
-        paragraph: { group: 'block', content: 'inline*', attrs: withPlace(), parseDOM: [{ tag: 'p' }], toDOM: function () { return ['p', { dir: 'auto' }, 0]; } },
+        paragraph: { group: 'block', content: 'inline*', attrs: withPlace({ attributes: { default: null } }),
+          parseDOM: [{ tag: 'p', getAttrs: function (d) { var raw = blockOf(d); return { attributes: paragraphDirection(raw) === 'auto' ? null : raw }; } }],
+          toDOM: function (n) { return ['p', Object.assign({ dir: paragraphDirection(n.attrs.attributes) }, blockAttr(n.attrs.attributes)), 0]; } },
         heading: { group: 'block', content: 'inline*', defining: true, attrs: withPlace({ level: { default: 1 }, attributes: { default: null } }), parseDOM: headings,
           toDOM: function (n) { return ['h' + n.attrs.level, Object.assign({ dir: 'auto' }, blockAttr(n.attrs.attributes)), 0]; } },
         blockquote: { group: 'block', content: 'block+', defining: true, attrs: withPlace(), parseDOM: [{ tag: 'blockquote' }], toDOM: function () { return ['blockquote', { dir: 'auto' }, 0]; } },
@@ -2261,6 +2268,26 @@ var schemaCache = null;
       return !!make && PM.isInTable(view.state) && make()(view.state);
     }
 
+    /* The command touches paragraph nodes only, including the paragraph of a list item. */
+    function directionParagraphs(state) {
+      var selected = [], sel = state.selection, type = state.schema.nodes.paragraph;
+      if (sel.empty) {
+        var at = sel.$from;
+        if (at.depth && at.parent.type === type) selected.push({ node: at.parent, pos: at.before(at.depth) });
+      } else {
+        state.doc.nodesBetween(sel.from, sel.to, function (node, pos) {
+          if (node.type === type) { selected.push({ node: node, pos: pos }); return false; }
+        });
+      }
+      return selected;
+    }
+    function directionState() {
+      if (!view || !on || sourceStale || frozen || !view.editable) return null;
+      var selected = directionParagraphs(view.state);
+      if (!selected.length) return null;
+      var values = new Set(selected.map(function (item) { return paragraphDirection(item.node.attrs.attributes); }));
+      return { value: values.size === 1 ? values.values().next().value : null };
+    }
     /* The Editor's commands, on the page. Each returns true when it acted. */
     function run(name, arg) {
       if (!view || sourceStale) return false;
@@ -2292,6 +2319,18 @@ var schemaCache = null;
           var $at = view.state.selection.$from, here = $at.sameParent(view.state.selection.$to) && $at.parent.type === n.heading ? $at.parent.attrs.attributes : null;
           cmd = PM.setBlockType(n.heading, { level: +name.charAt(1), attributes: here }); break;
         case 'paragraph': cmd = PM.setBlockType(n.paragraph); break;
+        case 'paragraph-direction':
+          if (['auto', 'ltr', 'rtl'].indexOf(arg) < 0) return false;
+          cmd = function (state, dispatch) {
+            var selected = directionParagraphs(state);
+            if (!selected.length) return false;
+            var tr = state.tr, raw = arg === 'auto' ? null : 'dir="' + arg + '"';
+            selected.forEach(function (item) {
+              if (paragraphDirection(item.node.attrs.attributes) !== arg) tr.setNodeMarkup(item.pos, null, Object.assign({}, item.node.attrs, { attributes: raw }));
+            });
+            if (dispatch && tr.docChanged) dispatch(tr.scrollIntoView());
+            return true;
+          }; break;
         case 'quote':
           cmd = function (state, dispatch) {
             var $from = state.selection.$from;
@@ -2641,7 +2680,7 @@ var schemaCache = null;
       element: function () { return view ? view.dom : null; },
       // The Editor's find bar, on the page.
       find: find, goToMatch: goToMatch, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
-      run: run,
+      run: run, directionState: directionState,
       insertMarkdown: insertMarkdown,
       insertInline: insertInline,
       insertPlain: insertPlain,

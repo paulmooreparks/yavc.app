@@ -8,7 +8,8 @@
 //
 // A block holds an anchor (#name), classes (.name) and pairs (name=value,
 // with or without quotes). It is read at the end of a heading and directly
-// after a link or a picture, and nowhere else; braces anywhere else, and
+// after a link or a picture. A direction-only block is also read at the end
+// of a paragraph or list item. Braces anywhere else, and
 // braces that do not hold a block, stay the text they are. A document is
 // untrusted, so only attributes on a short list are given to the page. The
 // block's own text is kept on the node, so that an editor writes back what
@@ -97,6 +98,29 @@ func Trailing(line string) (start int, raw string, ok bool) {
 	return loc[0], raw, true
 }
 
+// Direction reads only the direction-only block allowed on a paragraph.
+// All other attributes retain their ordinary literal meaning there.
+func Direction(raw string) (string, bool) {
+	b, ok := Parse(raw)
+	if !ok || b.ID != "" || len(b.Classes) != 0 || len(b.Pairs) != 1 || b.Pairs[0].Name != "dir" {
+		return "", false
+	}
+	direction := b.Pairs[0].Value
+	return direction, direction == "ltr" || direction == "rtl"
+}
+
+// TrailingDirection finds a trailing paragraph direction block.
+func TrailingDirection(line string) (int, string, bool) {
+	at, raw, ok := Trailing(line)
+	if !ok {
+		return 0, "", false
+	}
+	if _, valid := Direction(raw); !valid {
+		return 0, "", false
+	}
+	return at, raw, true
+}
+
 // Leading finds a block at the start of text. It returns the length of the
 // block with its braces and the text between them.
 func Leading(s string) (length int, raw string, ok bool) {
@@ -128,9 +152,12 @@ func Raw(n ast.Node) (string, bool) {
 // allowed says which pairs each kind of node may give its element. An
 // anchor and classes are always given.
 var allowed = map[ast.NodeKind]map[string]bool{
-	ast.KindHeading: {"title": true, "lang": true, "dir": true},
-	ast.KindLink:    {"title": true, "lang": true, "dir": true, "target": true, "rel": true, "hreflang": true},
-	ast.KindImage:   {"title": true, "lang": true, "dir": true, "width": true, "height": true, "loading": true},
+	ast.KindHeading:   {"title": true, "lang": true, "dir": true},
+	ast.KindParagraph: {"dir": true},
+	ast.KindTextBlock: {"dir": true},
+	ast.KindListItem:  {"dir": true},
+	ast.KindLink:      {"title": true, "lang": true, "dir": true, "target": true, "rel": true, "hreflang": true},
+	ast.KindImage:     {"title": true, "lang": true, "dir": true, "width": true, "height": true, "loading": true},
 }
 
 // apply gives a node its block.
@@ -199,6 +226,7 @@ func escaped(src []byte, i int) bool {
 func (transformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Context) {
 	src := reader.Source()
 	var headings []*ast.Heading
+	var paragraphs []ast.Node
 	var followed []ast.Node
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -207,6 +235,8 @@ func (transformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 		switch node := n.(type) {
 		case *ast.Heading:
 			headings = append(headings, node)
+		case *ast.Paragraph, *ast.TextBlock:
+			paragraphs = append(paragraphs, n)
 		case *ast.Link, *ast.Image:
 			followed = append(followed, n)
 		}
@@ -216,7 +246,14 @@ func (transformer) Transform(doc *ast.Document, reader text.Reader, pc parser.Co
 		after(n, src, pc)
 	}
 	for _, h := range headings {
-		heading(h, src, pc)
+		trailingBlock(h, src, pc, false)
+	}
+	for _, p := range paragraphs {
+		trailingBlock(p, src, pc, true)
+		if raw, ok := Raw(p); ok && p.Parent().Kind() == ast.KindListItem && p.Parent().FirstChild() == p {
+			b, _ := Parse(raw)
+			apply(p.Parent(), raw, b, pc, nil)
+		}
 	}
 }
 
@@ -267,15 +304,18 @@ func after(n ast.Node, src []byte, pc parser.Context) {
 	apply(n, raw, block, pc, nil)
 }
 
-// heading reads a block at the end of a heading, and takes its text out of
-// the heading's words.
-func heading(h *ast.Heading, src []byte, pc parser.Context) {
+// trailingBlock reads a block at the end of a heading or paragraph, and
+// takes its text out of the words.
+func trailingBlock(h ast.Node, src []byte, pc parser.Context, directionOnly bool) {
 	lines := h.Lines()
 	if lines.Len() == 0 {
 		return
 	}
 	line := lines.At(lines.Len() - 1)
 	at, raw, ok := Trailing(string(src[line.Start:line.Stop]))
+	if directionOnly {
+		at, raw, ok = TrailingDirection(string(src[line.Start:line.Stop]))
+	}
 	if !ok {
 		return
 	}

@@ -60,6 +60,21 @@ func TestHeadings(t *testing.T) {
 	}
 }
 
+func TestParagraphDirection(t *testing.T) {
+	for source, want := range map[string]string{
+		`English **words** {dir="rtl"}`:   `<p dir="rtl">English <strong>words</strong></p>`,
+		`Hebrew {dir='ltr'}`:              `<p dir="ltr">Hebrew</p>`,
+		`- English {dir="rtl"}`:           "<ul>\n<li dir=\"rtl\">English</li>\n</ul>",
+		`Literal \{dir="rtl"}`:            `<p>Literal {dir=&quot;rtl&quot;}</p>`,
+		`Literal {dir="bad"}`:             `<p>Literal {dir=&quot;bad&quot;}</p>`,
+		`Literal {dir="rtl" onclick="x"}`: `<p>Literal {dir=&quot;rtl&quot; onclick=&quot;x&quot;}</p>`,
+	} {
+		if got := draw(t, source); got != want {
+			t.Errorf("%q drew %s, want %s", source, got, want)
+		}
+	}
+}
+
 func TestLinksAndPictures(t *testing.T) {
 	for source, want := range map[string]string{
 		`See ["kung fu"](https://example.com/a){target="_blank" rel="noopener"} to do it.`: `<p>See <a href="https://example.com/a" target="_blank" rel="noopener">&quot;kung fu&quot;</a> to do it.</p>`,

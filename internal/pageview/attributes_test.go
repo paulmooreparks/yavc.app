@@ -17,6 +17,9 @@ func TestAttributeBlocksRoundTrip(t *testing.T) {
 		`You may [download](a.xlsx){target="_blank" rel="noopener"} it from my [repository](https://example.com){target="_blank" rel="noopener"}.`,
 		`- an item with [a link](b){.ext}`,
 		`> quoted [link](b){#q}`,
+		`English **words** {dir="rtl"}`,
+		`- English {dir="rtl"}`,
+		`> Quoted {dir='ltr'}`,
 	} {
 		doc, err := Parse(src)
 		if err != nil {
@@ -63,6 +66,10 @@ func TestBracesThatAreWordsStayWords(t *testing.T) {
 	back, err = Serialize(para)
 	if err != nil || back != `[a](b)\{.one} and (b){.two}` {
 		t.Fatalf("a paragraph wrote %q (%v)", back, err)
+	}
+	literal := &Node{Type: "doc", Content: []*Node{{Type: "paragraph", Content: []*Node{{Type: "text", Text: `Set {dir="rtl"}`}}}}}
+	if back, err := Serialize(literal); err != nil || back != `Set \{dir="rtl"}` {
+		t.Fatalf("a literal direction block wrote %q (%v)", back, err)
 	}
 	for _, src := range []string{`## Set \{x=1}`, `[a](b)\{.one} and (b){.two}`, "# Use {braces} here", `[a](b) {.spaced}`} {
 		doc, err := Parse(src)
