@@ -147,7 +147,9 @@
               '<span class="ed-readonly" data-role="readonly" hidden><span class="glyph" data-glyph="pencil-off" aria-hidden="true"></span>Read-only</span>' +
               '<span data-role="where"></span><span data-role="lang"></span><span data-role="count"></span><span data-role="pages"></span><span data-role="pos"></span>' +
               '<span class="ed-message" data-role="message" role="status" aria-live="polite"></span>' +
-            '</div></div></div>';
+            '</div>' +
+            '<p class="visually-hidden" id="ed-keys-' + n + '">Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.</p>' +
+            '</div></div>';
 
         var q = function (sel) { return root.querySelector(sel); };
         var el = {
@@ -499,7 +501,7 @@
         }
         function textAttributes(tab) {
             var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
-            return CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, spellcheck: 'false' } : { 'aria-label': textName });
+            return CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, 'aria-describedby': 'ed-keys-' + n, spellcheck: 'false' } : { 'aria-label': textName, 'aria-describedby': 'ed-keys-' + n });
         }
         function extensionsFor(tab,raw) {
             return [

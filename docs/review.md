@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## Tab focus hint for CodeMirror editors, 2026-12-08
+
+The Editor and Docs Text view and both Stylesheet editors (Document Stylesheet and Shared Stylesheet) take Tab for indenting and rely on CodeMirror's Ctrl+M (Shift+Option+M on Mac) focus-mode toggle to let Tab leave the editor. Each editor's content element now references a visually hidden PUDL description (`aria-describedby` pointing to `.visually-hidden`) stating `Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.`, matching `DESIGN.md` decision 77 (no standing instructions in the status bar) and the Diagrams canvas keyboard description. `test-editor-tab-focus-hint.cjs` checks the accessible description and verifies that Ctrl+M then Tab leaves the editor in the Editor Text view and both Stylesheet dialogs.
+
 ## PUDL menu and toolbar lifetime, 2026-12-08
 
 PUDL 0.115.0 lets a read-only Docs instance omit its entire menu bar contribution and lets a disposing workspace release its toolbar observers. The portable host regression `test-docs-pudl-lifetime.cjs` found an extra Docs identity title and two retained observers with PUDL 0.114.0. Both cases passed with the upgraded distribution. The release provenance and consumer changes are recorded in [PUDL 0.115.0 integration](pudl-upgrade-0.115.0.md).
