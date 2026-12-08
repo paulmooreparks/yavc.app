@@ -103,11 +103,20 @@ function settle({frames,limit}){
         if(name==='workspace-lab/host.js')body=Buffer.from(body+(withNote?'\n'+noteHost:'')+"\nfixture.records.get('memory:document.docs.md').text="+JSON.stringify(text)+";");
         res.writeHead(200,{'Content-Type':types[path.extname(name)]||'application/octet-stream','Cache-Control':'no-store'}).end(body);}catch{if(!res.headersSent)res.writeHead(404).end();}});
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const failures=[];
-    async function open(browser,source,width,notes,slow,whileLoading){
+    async function open(browser,source,width,notes,slow,whileLoading,measureRows){
         text=source;withNote=!!notes;const page=await browser.newPage({viewport:{width:width||2048,height:1152}});await page.addInitScript("window.arrangement="+arrangement.toString());await page.addInitScript("window.aloneOf="+aloneOf.toString());await page.addInitScript("window.ownTables="+ownTables.toString());await page.addInitScript("window.contentOf="+contentOf.toString());await page.addInitScript("window.takeAlone="+takeAlone.toString());await page.addInitScript("window.liveColumns="+liveColumns.toString());await page.addInitScript("window.columnsAndGaps="+columnsAndGaps.toString());if(slow)await page.addInitScript(()=>{
             // A web font that loads slowly, and a fonts event that never reaches the page (it did not on WebKit on Linux): the page must find out that the font has arrived by another way.
             document.fonts.addEventListener('loadingdone',e=>e.stopImmediatePropagation());
             document.addEventListener('DOMContentLoaded',()=>{const st=document.createElement('style');st.textContent="@font-face{font-family:SlowInter;src:url(slow-inter.woff2) format('woff2');unicode-range:U+0020-007E;} #document .ProseMirror td,#document .ProseMirror th{font-family:SlowInter,serif !important;}";document.head.append(st);});
+        });
+        // Count the expensive browser geometry calls used to find line starts in the tall-row fixture. This is a work bound independent of the runner's speed.
+        if(measureRows)await page.addInitScript(()=>{
+            const stats=window.rowMeasurement={probes:0,bands:0};let active=0,api;
+            const bounds=Range.prototype.getBoundingClientRect;
+            Range.prototype.getBoundingClientRect=function(){if(active)stats.probes++;return bounds.call(this);};
+            Object.defineProperty(window,'yavcPageLines',{configurable:true,get(){return api;},set(value){
+                api=Object.freeze(Object.assign({},value,{rowBands:function(...args){active++;try{const result=value.rowBands(...args);if(result)stats.bands+=result.length;return result;}finally{active--;}}}));
+            }});
         });
         page.setDefaultTimeout(60000);page.errors=[];page.on('pageerror',e=>page.errors.push(e.message));
         await page.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs`);
@@ -119,7 +128,7 @@ function settle({frames,limit}){
         const browser=await pw[engine].launch({headless:true});
         try{
             for(const shape of [{oversized:false},{oversized:true},{tallBox:true,width:1536},{note:true,width:1620},{note:true,width:700},{note:true,width:1620,slow:true}]){
-                const oversized=!!shape.oversized,label=engine+(shape.note?' with the synthetic note at '+shape.width+' pixels'+(shape.slow?' and a slow font':''):shape.tallBox?' with rows taller than a page and long blocks':oversized?' with the oversized block':' without it'),page=await open(browser,shape.note?note:shape.tallBox?tallBoxDocument():longDocument(oversized),shape.width,shape.note,shape.slow);
+                const oversized=!!shape.oversized,label=engine+(shape.note?' with the synthetic note at '+shape.width+' pixels'+(shape.slow?' and a slow font':''):shape.tallBox?' with rows taller than a page and long blocks':oversized?' with the oversized block':' without it'),page=await open(browser,shape.note?note:shape.tallBox?tallBoxDocument():longDocument(oversized),shape.width,shape.note,shape.slow,false,shape.tallBox);
                 try{
                     if(shape.slow)await page.waitForFunction(()=>[...document.fonts].some(f=>f.family==='SlowInter'&&f.status==='loaded'),null,{timeout:30000});
                     // Samples while the page is still laying out for the first time (none while fonts are loading, and none of a table whose content has since changed).
@@ -128,6 +137,11 @@ function settle({frames,limit}){
                     if(!first.settled){failures.push(`${label}: the first layout did not settle in 60 s`);continue;}
                     const warned=await page.evaluate(()=>/indivisible block is taller than the page/.test(document.body.innerText));
                     if(!shape.note&&!shape.tallBox&&warned!==oversized)failures.push(`${label}: the warning is ${warned?'shown':'absent'}`);
+                    if(shape.tallBox){
+                        const work=await page.evaluate(()=>window.rowMeasurement);
+                        if(!work.bands||work.probes>work.bands*12)failures.push(`${label}: line-start measurement used ${work.probes} range bounds for ${work.bands} row bands (limit 12 per band)`);
+                        console.log(`${label}: ${work.probes} range bounds for ${work.bands} row bands`);
+                    }
                     const c0=await page.evaluate(counters);let liveOnLoad=null;
                     if(!(c0.passes>=1)||!(c0.changes>=1))failures.push(`${label}: the layout counters are missing or zero (${JSON.stringify(c0)})`);
                     // A table row that follows a page gap is as wide as the table, and its columns must not take their widths from the gap's one cell.
