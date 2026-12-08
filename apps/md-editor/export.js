@@ -146,16 +146,15 @@
             var refusal = new Error('This document has ' + shortcodes(hostNames) + ', which this host draws on the screen and has not given a form for Word or PDF. Take ' + (hostNames.length === 1 ? 'it' : 'them') + ' out of the document to export it.');
             refusal.refusal = true; throw refusal;
         }
-        // Browser printing includes every disclosure body without its controls.
-        // Office conversion retains its separate structural representation gate.
-        if (options.renderPages) {
-            Array.from(fragment.querySelectorAll('details.sc-expand')).reverse().forEach(function (details) {
-                var section = document.createElement('section'); section.className = 'sc-expand';
-                var summary = details.querySelector(':scope > summary');
-                if (summary) { var title = document.createElement('p'); title.className = 'sc-expand-print-title'; title.append.apply(title, Array.from(summary.childNodes)); summary.replaceWith(title); }
-                section.append.apply(section, Array.from(details.childNodes)); details.replaceWith(section);
-            });
-        }
+        /* Print, Word and PDF include every collapsible section open, its title as a paragraph and its body after it, without the control. Print keeps
+           the section's frame; Word and PDF have no frame around a group of blocks, so they say so (decision 221). The innermost section goes first. */
+        var collapsible = !!fragment.querySelector('details.sc-expand');
+        Array.from(fragment.querySelectorAll('details.sc-expand')).reverse().forEach(function (details) {
+            var section = document.createElement('section'); section.className = 'sc-expand';
+            var summary = details.querySelector(':scope > summary');
+            if (summary) { var title = document.createElement('p'); title.className = 'sc-expand-print-title'; title.append.apply(title, Array.from(summary.childNodes)); summary.replaceWith(title); }
+            section.append.apply(section, Array.from(details.childNodes)); details.replaceWith(section);
+        });
         var printDiagrams = [];
         if (options.renderPages) {
             rendered.blocks.forEach(function (block) { (block.diagrams || []).forEach(function (diagram) {
@@ -275,7 +274,7 @@
                     var items = Array.from(node.children).filter(function (li) { return li.tagName === 'LI'; }).map(function (li) {
                         var item = [], run = [];
                         function flush() { if (run.length) { item.push({ kind: 'paragraph', runs: run, style: typography(li), rtl: getComputedStyle(li).direction === 'rtl' }); run = []; } }
-                        li.childNodes.forEach(function (child) { if (child.nodeType === 3 || child.nodeType === 1 && !/^(P|UL|OL|BLOCKQUOTE|DIV|PRE)$/.test(child.tagName)) { var holder = document.createElement('span'); if (child.nodeType === 3) { run.push(Object.assign({ text: child.textContent }, typography(li))); } else { holder = child; if (child.matches('input')) { run.push({ text: child.checked ? '[x] ' : '[ ] ' }); } else { run = run.concat(inline(holder)); } } } else { flush(); block(child, item); } }); flush(); return item;
+                        li.childNodes.forEach(function (child) { if (child.nodeType === 3 || child.nodeType === 1 && !/^(P|UL|OL|BLOCKQUOTE|DIV|PRE|SECTION|TABLE|H[1-6])$/.test(child.tagName)) { var holder = document.createElement('span'); if (child.nodeType === 3) { run.push(Object.assign({ text: child.textContent }, typography(li))); } else { holder = child; if (child.matches('input')) { run.push({ text: child.checked ? '[x] ' : '[ ] ' }); } else { run = run.concat(inline(holder)); } } } else { flush(); block(child, item); } }); flush(); return item;
                     });
                     if (items.length) { target.push({ kind: 'list', ordered: node.tagName === 'OL', start: Math.max(1, Number(node.getAttribute('start')) || 1), items: items }); } return;
                 }
@@ -286,7 +285,7 @@
             }
             children(surface, blocks);
             noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw new Error('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw new Error('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
-            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: ['PDF uses Roboto instead of the document font.'] };
+            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: collapsible ? ['Collapsible sections are exported open, without their frame.'] : [], pdfWarnings: ['PDF uses Roboto instead of the document font.'] };
         } finally { if (controller) { controller.destroy(); } boundary.remove(); }
     }
     function docxDocument(model, D) {
@@ -382,7 +381,7 @@
             }
         }
         if (options.current && !options.current()) { throw new Error('The document changed during export. Export it again.'); }
-        return { blob: blob, warnings: format === 'pdf' ? model.warnings : [], blocks: model.blocks.length };
+        return { blob: blob, warnings: model.warnings.concat(format === 'pdf' ? model.pdfWarnings : []), blocks: model.blocks.length };
     }
     window.yavcDocumentExport = Object.freeze({ prepare: prepare, build: build, settings: settings, pdfDefinition: pdfDefinition });
 })();
