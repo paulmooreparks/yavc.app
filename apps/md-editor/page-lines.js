@@ -12,6 +12,39 @@
             return true;
         });
     }
+    /* Find the first character on a measured line. The preceding line's length
+       predicts its start, with exponential probes to bracket it using the same
+       geometry predicate as the binary search. The hint never decides the
+       result. Long cells avoid searching their full text for every line. */
+    function lineStart(range, text, top, hint) {
+        var low = 0, high = text.length;
+        function before(at) {
+            range.setStart(text, at); range.setEnd(text, at + 1);
+            return range.getBoundingClientRect().top < top - .5;
+        }
+        if (hint != null && high) {
+            hint = Math.max(0, Math.min(high - 1, hint));
+            var step = 1, probe;
+            if (before(hint)) {
+                low = hint + 1;
+                while ((probe = hint + step) < high) {
+                    if (!before(probe)) { high = probe; break; }
+                    low = probe + 1; step *= 2;
+                }
+            } else {
+                high = hint;
+                while ((probe = hint - step) >= low) {
+                    if (before(probe)) { low = probe + 1; break; }
+                    high = probe; step *= 2;
+                }
+            }
+        }
+        while (low < high) {
+            var mid = Math.floor((low + high) / 2);
+            if (before(mid)) low = mid + 1; else high = mid;
+        }
+        return low;
+    }
     function lines(element, origin, scale, gaps, position, single) {
         /* A host's flowing block is drawn inside a source block, which the page does not enter, but the page breaks its own lines and rows (decision 173). */
         if (!element.matches('p,li,td,th') || element.closest('.pm-source') && !element.closest('[data-host-flow]') || blocked(element,position)) return null;
@@ -24,19 +57,15 @@
             var atom = text.nodeType === Node.ELEMENT_NODE && text.matches('.doc-footnote-ref');
             if (!atom && (text.nodeType !== Node.TEXT_NODE || !text.length || text.parentElement.closest('.doc-page-gap,.doc-footnote-ref'))) continue;
             if (atom) range.selectNode(text); else range.selectNodeContents(text);
-            var rects = Array.from(range.getClientRects()).filter(function (r) { return r.width > 0 && r.height > 0; });
+            var rects = Array.from(range.getClientRects()).filter(function (r) { return r.width > 0 && r.height > 0; }), lastStart = null, advance = null;
             for (var rect of rects) {
                 var top = clean(rect.top), bottom = clean(rect.bottom), previous = rows[rows.length - 1];
                 if (previous && top < previous.bottom - .5) { previous.bottom = Math.max(previous.bottom, bottom); continue; }
                 // Find the first character on this measured line. Character
                 // ranges use UTF-16 DOM offsets, matching ProseMirror positions.
-                var low = 0, high = atom ? 0 : text.length;
-                while (low < high) {
-                    var mid = Math.floor((low + high) / 2);
-                    range.setStart(text, mid); range.setEnd(text, mid + 1);
-                    if (range.getBoundingClientRect().top < rect.top - .5) low = mid + 1; else high = mid;
-                }
+                var low = atom ? 0 : lineStart(range, text, rect.top, advance == null ? null : lastStart + advance);
                 if (!atom && low === text.length) continue;
+                if (!atom) { advance = lastStart != null && low > lastStart ? low - lastStart : null; lastStart = low; }
                 // A range must never start between a Unicode surrogate pair.
                 if (!atom && low && /[\uDC00-\uDFFF]/.test(text.data[low])) low--;
                 var anchor = atom ? text.parentNode : text, at = atom ? Array.prototype.indexOf.call(anchor.childNodes, text) : low;
