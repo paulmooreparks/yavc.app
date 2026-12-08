@@ -443,9 +443,19 @@
                 clearDropMarks();
                 if (!t || !moving) { return; }
                 e.preventDefault();
-                var err = await F.move(cwd, moving, F.displayPath(t.node));
                 dragName = null;
-                if (err) { say(err, true); } else { refresh(); say('Moved ' + moving.name + ' to ' + F.displayPath(t.node) + '.'); }
+                /* A file dropped on a folder that has a file of its name asks first, as Move To does (yavcDialog.askReplace; DESIGN.md decision 223). */
+                var into = F.realOf(t.node), there = F.childNamed(into, moving.name), where = F.displayPath(into).replace(/\/$/, ''), name = moving.name, was = moving.name, choice = 'free';
+                if (there && there !== F.realOf(moving) && !there.children && !moving.children) {
+                    if (!window.yavcDialog || !window.yavcDialog.askReplace) { say(where + '/' + moving.name + ' already exists, so it was not moved.', true); return; }
+                    var keep = F.freeName(into, moving.name);
+                    choice = await window.yavcDialog.askReplace([moving.name], { verb: 'move', where: where, keep: keep });
+                    if (!choice) { say('Nothing was moved.'); return; }
+                    if (choice === 'keep') { name = keep; }
+                }
+                var err = await F.move(cwd, moving, choice === 'keep' ? where + '/' + name : F.displayPath(t.node));
+                /* The move renames the node itself, so the message takes the name it had. */
+                if (err) { say(err, true); } else { refresh(); say('Moved ' + was + ' to ' + where + (choice === 'keep' ? ' as ' + name : choice === 'replace' ? ', replacing the file that was there' : '') + '.'); }
                 return;
             }
             if (o.onUpload && isFiles(e) && inHome(cwd)) {

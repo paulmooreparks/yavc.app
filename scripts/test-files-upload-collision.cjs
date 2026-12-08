@@ -37,7 +37,16 @@ const file=(name,text)=>({name,mimeType:'text/plain',buffer:Buffer.from(text)});
         await d.getByRole('button',{name:'Replace All',exact:true}).click();await d.waitFor({state:'hidden'});
         await p.waitForFunction(()=>/Uploaded 3 files, replacing 2\./.test(document.querySelector('[data-role="status"]').textContent));
         assert.deepEqual([await read('~/clash.txt'),await read('~/other.txt'),await read('~/fresh.txt'),await read('~/clash (2).txt')],['batch clash','batch other','fresh','kept'],engine+': Replace All replaces both, uploads the third and leaves the kept copy');
+        // Move To into a folder that has a file of the name asks the same question, and Keep Both moves the file in under the first free number.
+        await command(p,'new-folder');let nd=p.getByRole('dialog',{name:'New Folder',exact:true});if(await nd.count()){await nd.getByLabel('Name',{exact:true}).fill('dest');await nd.getByRole('button',{name:'Create',exact:true}).click();await nd.waitFor({state:'hidden'});}
+        await p.locator('tr.fm-row[data-name="dest"]').dblclick();await p.locator('tr.fm-row').first().waitFor({state:'attached'}).catch(()=>{});
+        await upload([file('clash.txt','already in dest')]);await p.waitForFunction(()=>/Uploaded 1 file\./.test(document.querySelector('[data-role="status"]').textContent));
+        await command(p,'home');await p.locator('tr.fm-row[data-name="clash.txt"]').click();
+        await command(p,'move');const md=p.getByRole('dialog',{name:'Move clash.txt',exact:true});await md.getByRole('textbox').fill('~/dest');await md.getByRole('button',{name:'Move',exact:true}).click();await md.waitFor({state:'hidden'});
+        await answer('Replace clash.txt?','Keep Both');
+        await p.waitForFunction(()=>/Moved clash\.txt to ~\/dest as clash \(2\)\.txt\./.test(document.querySelector('[data-role="status"]').textContent));
+        assert.deepEqual([await read('~/dest/clash.txt'),await read('~/dest/clash (2).txt'),await read('~/clash.txt')],['already in dest','batch clash',null],engine+': Keep Both moves the file in as clash (2).txt and leaves the one that was there');
         assert.deepEqual(errors,[]);
-        console.log(engine+': an upload that collides asks, and Cancel, Replace, Keep Both and a batch of two do what they say.');
+        console.log(engine+': an upload or a move that collides asks, and Cancel, Replace, Keep Both and a batch of two do what they say.');
     }catch(err){console.error(engine,err);process.exitCode=1;}finally{await b.close();}
 }})();
