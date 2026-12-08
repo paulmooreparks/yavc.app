@@ -23,6 +23,28 @@
         });
     }
     function settings(front) { return window.yavcDocumentPages.settings(front); }
+    /* The front matter's date as the exported files' created and modified dates, or null when it has none or it is not a real
+       calendar date. A date alone is midnight UTC, and a time without a zone is taken as UTC, so every browser writes the same instant. */
+    function documentDate(value) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(String(value == null ? '' : value).trim());
+        if (!m) { return null; }
+        var day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        if (day.getUTCFullYear() !== +m[1] || day.getUTCMonth() !== +m[2] - 1 || day.getUTCDate() !== +m[3] || +m[1] < 1000) { return null; }
+        if (!m[4]) { return day; }
+        if (+m[4] > 23 || +m[5] > 59 || +(m[6] || 0) > 59) { return null; }
+        var when = new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + (m[6] || '00') + (m[7] || 'Z'));
+        return isNaN(when.getTime()) ? null : when;
+    }
+    /* Word's core properties part, written here because the docx library always stamps it with the time of export. Only used when the
+       document has a date. Characters XML 1.0 cannot hold are dropped. */
+    function coreProperties(p, date) {
+        function text(value) { return window.yavcUtil.esc(String(value || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')); }
+        function element(name, value) { return value ? '<' + name + '>' + text(value) + '</' + name + '>' : ''; }
+        var stamp = date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+            element('dc:title', p.title) + element('dc:subject', p.subject) + element('dc:creator', p.author) + element('cp:keywords', p.keywords) + element('cp:lastModifiedBy', p.author) +
+            '<cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">' + stamp + '</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">' + stamp + '</dcterms:modified></cp:coreProperties>';
+    }
     function rgb(value) {
         var canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
         var context = canvas.getContext('2d', { colorSpace: 'srgb' });
@@ -264,7 +286,7 @@
             }
             children(surface, blocks);
             noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw new Error('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw new Error('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
-            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, warnings: ['PDF uses Roboto instead of the document font.'] };
+            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: ['PDF uses Roboto instead of the document font.'] };
         } finally { if (controller) { controller.destroy(); } boundary.remove(); }
     }
     function docxDocument(model, D) {
@@ -310,7 +332,7 @@
             return kind === 'header' ? new D.Header({ children: content }) : new D.Footer({ children: content });
         }
         var footnotes=Object.create(null);notes.forEach(function(note){footnotes[note.number]={children:write(note.blocks,0)};});
-        return new D.Document({ title: p.title || '', creator: p.author || '', subject: p.subject || '', keywords: p.keywords || '', description: '', background: { color: model.page.background || 'ffffff' }, numbering: { config: numbering }, footnotes:footnotes,features:{updateFields:notes.size>0},
+        return new D.Document({ title: p.title || '', creator: p.author || '', lastModifiedBy: p.author || '', subject: p.subject || '', keywords: p.keywords || '', description: '', background: { color: model.page.background || 'ffffff' }, numbering: { config: numbering }, footnotes:footnotes,features:{updateFields:notes.size>0},
             sections: [{ headers: { default: running('header'), first: running('header', !model.page.furniture.first) }, footers: { default: running('footer'), first: running('footer') }, properties: { titlePage: !model.page.furniture.first, page: { size: { width: Math.round(model.page.width * 20), height: Math.round(model.page.height * 20) }, margin: { header: Math.max(0, m[1] / 2 - 6) * 20, footer: Math.max(0, m[3] / 2 - 6) * 20, left: m[0] * 20, top: m[1] * 20, right: m[2] * 20, bottom: m[3] * 20 } } }, children: children.length ? children : [new D.Paragraph({})] }] });
     }
     function pdfDefinition(model) {
@@ -336,7 +358,8 @@
             pageBreakBefore:function(current,following,next,previous){return !!current.headlineLevel&&!following.length&&next.length>0&&previous.length>0;},
             background: { canvas: [{ type: 'rect', x: 0, y: 0, w: model.page.width, h: model.page.height, color: '#' + (model.page.background || 'ffffff') }] },
             defaultStyle: { font: 'Roboto', fontSize: 11, color: '#202124' },
-            info: { title: model.properties.title || '', author: model.properties.author || '', subject: model.properties.subject || '', keywords: model.properties.keywords || '' } };
+            info: Object.assign({ title: model.properties.title || '', author: model.properties.author || '', subject: model.properties.subject || '', keywords: model.properties.keywords || '' },
+                model.date ? { creationDate: model.date, modDate: model.date } : {}) };
     }
     async function build(format, options) {
         if (format !== 'docx' && format !== 'pdf') { throw new Error('Export format is docx or pdf.'); }
@@ -346,7 +369,7 @@
         var blob;
         if (format === 'docx') {
             await K.loadScript(K.here + 'vendor/docx-9.15.2/index.js' + K.stamp);
-            blob = await window.docx.Packer.toBlob(docxDocument(model, window.docx));
+            blob = await window.docx.Packer.toBlob(docxDocument(model, window.docx), false, model.date ? [{ path: 'docProps/core.xml', data: coreProperties(model.properties, model.date) }] : []);
         } else {
             if((model.footnotes||[]).length){
                 await K.loadScript(K.here+'pdf-notes.js'+K.stamp);
