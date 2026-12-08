@@ -1,0 +1,7 @@
+# PUDL 0.116.1 integration
+
+Tag `v0.116.1` is annotated tag `a112f5ab9fb1a5dada86f6cd029e3cc1deec3f92`, which resolves to commit `98c65d73652c07dd467dd61fa1d7e95f52c06ee4`. The published archive and distribution manifest have SHA-256 digests `dd8e8b89034a47e3400f9b0317e6cd3f2f0bc2e31d6774b6b6bbd8a55c85386c` and `c3ea21991ba004a25cf1f261664067656ab8bc8d823f2d38de003d6cb37b2768` respectively. The archive matches the published checksum, and both attestations verify with `gh attestation verify`.
+
+All 199 distribution paths match the manifest. Every file matched its byte count, SHA-256 and SHA-384 integrity value before the complete distribution replaced `web/pudl`. Twelve files differ from 0.115.0: the action core, actions and windows scripts and the stylesheet, each with its minified copy and source map. The inventory in `pudl-0.116.1.json` records the provenance and file hashes for the distribution test and release-record builder.
+
+PUDL 0.116.0 adds opt-in card bands, the item list and the record-page grid, which the site does not use. PUDL 0.116.1 changes how an action manifest is validated. An action whose `handles` verb its host does not declare is now left out on its own, instead of the whole manifest being refused. This is the fix Dinah needs, because each yavc manifest has an `open@1` that handles a verb Dinah does not declare. The release notes require no host changes, and yavc needs none.
