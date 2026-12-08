@@ -63,6 +63,7 @@ test-files-upload-collision.cjs
 test-footnote-continuations.cjs
 test-footnote-exports.cjs
 test-footnote-pdf.cjs
+test-pdf-accents.cjs
 test-footnote-surfaces.cjs
 test-footnotes.cjs
 test-format-dialogs.cjs
