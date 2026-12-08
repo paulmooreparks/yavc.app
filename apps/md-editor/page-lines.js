@@ -177,7 +177,11 @@
                     if(begin&&!start){copy.cells[column].replaceChildren();return;}
                     if(start)selected.setStart(start.anchor,start.offset);else selected.setStart(cell,0);
                     if(end){if(stop)selected.setEnd(stop.anchor,stop.offset);else selected.setEnd(cell,cell.childNodes.length);}else selected.setEnd(cell,cell.childNodes.length);
-                    copy.cells[column].replaceChildren(selected.cloneContents());
+                    /* A piece that starts and ends inside one element of the cell, such as the middle piece of a nested table, list or code block, is cloned
+                       without that element, so the elements between the cell and the piece are put back around it, as for the flow above (decision 220). */
+                    var content=selected.cloneContents(),holder=selected.commonAncestorContainer;if(holder.nodeType===Node.TEXT_NODE)holder=holder.parentElement;
+                    while(holder&&holder!==cell&&cell.contains(holder)){var wrap=holder.cloneNode(false);wrap.removeAttribute('id');wrap.append(content);content=wrap;holder=holder.parentElement;}
+                    copy.cells[column].replaceChildren(content);
                 });
             });
             if(!table.querySelector('th')){

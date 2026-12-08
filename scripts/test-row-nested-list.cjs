@@ -6,6 +6,13 @@ const assert = require('node:assert/strict'), http = require('node:http'), fs = 
 const artifact = path.resolve(process.argv[2]), prefix = '/independent/content-release/';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
+// The marks in print whose text is not inside the element it belongs to. A printed piece that begins and ends inside one list, code block or nested table
+// must keep that element around it, and a piece that lost it shows bare items, lines run together or loose rows (decision 220).
+const loose = (page, mark, selector) => page.locator('.ed-print-frame').evaluate((f, [mark, selector]) => {
+    const out = [], walker = f.contentDocument.createTreeWalker(f.contentDocument.body, NodeFilter.SHOW_TEXT); let node;
+    while ((node = walker.nextNode())) for (const m of node.data.matchAll(new RegExp(mark + '\\d+ ', 'g'))) if (!node.parentElement.closest(selector)) out.push(m[0].trim());
+    return out;
+}, [mark, selector]);
 (async () => {
     const manifest = JSON.parse(await fs.readFile(path.join(artifact, 'manifest.json'), 'utf8')), allowed = new Set(manifest.files.map(f => f.path)), addon = await fs.readFile(path.join(__dirname, 'fixtures/host-flow.js'), 'utf8');
     const server = http.createServer(async (req, res) => {
@@ -44,6 +51,7 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                     await p.waitForFunction(() => window.printed === 1);
                     const printedItems = await p.locator('.ed-print-frame').evaluate(f => (f.contentDocument.body.textContent.match(/Item\d+ /g) || []).map(t => Number(/\d+/.exec(t)[0])));
                     assert.deepEqual(printedItems, Array.from({ length: 60 }, (_, i) => i + 1), engine + ': print has each item once, in order');
+                    assert.deepEqual(await loose(p, 'Item', 'ul > li'), [], engine + ': every printed item is in a list');
                     assert.deepEqual(errors, []);
                     console.log(engine + ': a row with a ' + code + ' list in a cell is cut inside the row, each item once and in order');
                 }
@@ -75,6 +83,7 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                 await p.waitForFunction(() => window.printed === 1);
                 const printedCode = await p.locator('.ed-print-frame').evaluate(f => (f.contentDocument.body.textContent.match(/Code\d+ /g) || []).map(t => Number(/\d+/.exec(t)[0])));
                 assert.deepEqual(printedCode, Array.from({ length: 90 }, (_, i) => i + 1), engine + ': print has each line of code once, in order');
+                assert.deepEqual(await loose(p, 'Code', 'pre'), [], engine + ': every printed line of code is in a code block');
                 assert.deepEqual(errors, []);
                 console.log(engine + ': a row with a code block in a cell is cut between the lines of code, each line once and in order');
                 // A row with a table in a cell is cut between the rows of that table (decision 220): each inner row is there once and in order, on the page and in print,
@@ -116,6 +125,7 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                     await p.waitForFunction(() => window.printed === 1);
                     const printed = await p.locator('.ed-print-frame').evaluate((f, mark) => (f.contentDocument.body.textContent.match(new RegExp(mark + '\\d+ ', 'g')) || []).map(t => Number(/\d+/.exec(t)[0])), marks[marks.length - 1]);
                     assert.deepEqual(printed, Array.from({ length: count }, (_, i) => i + 1), engine + ' ' + nested + ': print has each inner row once, in order');
+                    for (const m of marks) assert.deepEqual(await loose(p, m, 'table table td'), [], engine + ' ' + nested + ': every printed ' + m + ' row is in the nested table');
                     assert.deepEqual(errors, []);
                     console.log(engine + ': a row with a ' + nested + ' table in a cell is cut between the inner rows, each row once, in order and on one page');
                 }
