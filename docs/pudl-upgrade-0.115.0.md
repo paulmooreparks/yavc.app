@@ -1,0 +1,9 @@
+# PUDL 0.115.0 integration
+
+Tag `v0.115.0` is annotated tag `7578bc6cee2403df9e205cab3d341bc08a8a1d2b`, which resolves to commit `0cc4f1a1141f7f03d03afce1181b50d11de3ec45`. The published archive and distribution manifest have SHA-256 digests `e723cd00bfe9ffd3e0728624d82a434fe6d2896e7dabb9c4761ef394d5496215` and `5f95fb13f236ddb7035c41ca2f6ad1e75eab3335ec24a8c50b88ee6917f8d4e9` respectively. The archive matches the published checksum, and both attestations verify against the tag commit with `gh attestation verify --source-digest`.
+
+All 199 distribution paths match the manifest. Every file matched its byte count, SHA-256 and SHA-384 integrity value before copying the complete distribution to `web/pudl`. Eighteen files differ from 0.114.0: the applets, date, menu bar, toolbar and windows scripts and the stylesheet, each with its minified copy and source map. The inventory in `pudl-0.115.0.json` records the provenance and file hashes for the distribution test and release-record builder.
+
+Docs uses two new documented contracts. A read-only instance returns `{ none: true }` from `menus()`, so the host's menu bar no longer gets the fallback Docs identity. The shared workspace calls `pudlToolbar.disconnect(root)` before destroying its bars, which releases the toolbar observers. The editing-settings contract no longer has an exception for editable instances. In Chromium `test-docs-pudl-lifetime.cjs` found the extra `docs` title and two retained observers on 0.114.0; both checks pass with the new distribution and consumer changes.
+
+PUDL also fits dock labels during resize observation and allows a host to opt out of valid date and time readback using `data-date-echo="off"`. The site has no such attribute, so its existing date feedback is unchanged. Dock resizing uses PUDL's release implementation without a consumer change.

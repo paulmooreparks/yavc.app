@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## PUDL menu and toolbar lifetime, 2026-12-08
+
+PUDL 0.115.0 lets a read-only Docs instance omit its entire menu bar contribution and lets a disposing workspace release its toolbar observers. The portable host regression `test-docs-pudl-lifetime.cjs` found an extra Docs identity title and two retained observers with PUDL 0.114.0. Both cases passed with the upgraded distribution. The release provenance and consumer changes are recorded in [PUDL 0.115.0 integration](pudl-upgrade-0.115.0.md).
+
 ## PowerPoint export of multiple tables, 2026-12-08
 
 The PowerPoint writer used only the first table in each layout region. It now allocates space for every table in the region and checks that every table read from the slide was written. If they cannot fit or a layout cannot hold them, the export refuses with the slide number and layout rather than producing an incomplete deck. `test-slides-export-tables.cjs` failed on the original package with the second table missing; it now checks both tables' editable cells and separation in the slide XML, and the refusal for a title layout.

@@ -3224,7 +3224,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
 
         var LAYOUT = ['toggle-files', 'toggle-outline', 'hide-navigation', 'toggle-wrap', '-'].concat(SEVERAL_VIEWS ? MARKDOWN_VIEWS.map(function (v) { return 'view-' + v[0]; }).concat(['document-zoom', 'md-default', '-']) : [], ['source', 'preview']);
         /* Where the menus are drawn is the host's menu bar, by menus(), or Docs' own area, by ownMenuTitles(). */
-        function menus() { return ownMenus || readMode ? { titles: [], into: {} } : menuDefinition(); }
+        function menus() { return readMode ? { none: true } : ownMenus ? { titles: [], into: {} } : menuDefinition(); }
         function ownMenuTitles() {
             var def = menuDefinition(true), titles = def.titles.map(function (t) { return { id: t.id || 'docs', label: t.label, glyph: t.glyph, items: t.items }; });
             if (def.into.view && def.into.view.length) { titles.push({ id: 'view', label: 'View', glyph: 'panel', items: def.into.view }); }
@@ -3690,6 +3690,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var finalSync = Promise.resolve().then(function () { if (visual.api) { return visual.api.sync(); } });
                 outlineRevision++; clearTimeout(outlineTimer);
                 window.removeEventListener('popstate', locationChanged);
+                if (window.pudlToolbar && window.pudlToolbar.disconnect) { window.pudlToolbar.disconnect(root); }
                 if (commonToolbar) { commonToolbar.destroy(); }
                 tooltipObservers.forEach(function (o) { o.disconnect(); });
                 if (ownBar) { document.removeEventListener('pudl:commands-change', drawOwnMenus); ownBar.remove(); ownBar = null; }
