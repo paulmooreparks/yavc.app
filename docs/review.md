@@ -8,6 +8,9 @@ PUDL 0.115.0 lets a read-only Docs instance omit its entire menu bar contributio
 Editing D2 or Mermaid text schedules a draw after 300 ms. The download commands previously took the last rendered SVG, even if this draw had not started. The four immediate SVG and PNG downloads from the working review matched the previous drawing byte for byte. An export now owns the open diagram, its text and format. It starts a queued draw immediately or joins the matching draw already in progress, and takes only a successful drawing of that source. A failed or superseded draw refuses with a notice. PNG also checks that the source is still current after rasterizing the captured SVG. The live render action uses the same ownership check and continues to request a fresh draw.
 
 `test-diagram-current-export.cjs` failed before the change for both formats in D2 and Mermaid. It checks the new label in SVG, compares PNG pixels with a completed rendering of the same revised source, and requires that an invalid new source produce a refusal without a download.
+## Go to Line bar, 2026-12-08
+
+Editor and Docs Text now show a Go to Line bar beside the editing surface, using the same styling as Find. The range is shown beside a PUDL number field. Go and Enter move to a valid line, while an invalid request keeps the field and caret unchanged and shows the range beside it. Escape and Close return focus to the editing surface. The `go-to@1` action retains its clamping behavior. `test-go-to-line-bar.cjs` failed on the original CodeMirror panel and passes with the new bar in both applets. The selection scroll regression uses the new controls and still checks Go to Line from Visual and Split.
 
 ## PowerPoint export of multiple tables, 2026-12-08
 
