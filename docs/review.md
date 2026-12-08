@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## Preserve unread browser selection across metadata transactions, 2026-12-08
+
+`dispatch(tr)` in `apps/md-editor/page-view.js` unconditionally recorded `seenSelection = domSelection()` after every transaction. When a metadata-only transaction (such as `suggestKey` or pagination) ran after the browser's DOM selection moved and before `selectionchange` was delivered, `view.updateState` left `view.state.selection` at the old range while `seenSelection` captured the new DOM selection. Subsequent calls to `syncSelection()` then saw `sameDomSelection(dom, seenSelection)` as true and ignored the new selection indefinitely, causing `test-document-review.cjs` line 35 to time out after 30 seconds under load. `dispatch(tr)` now updates `seenSelection` only when `tr.selectionSet || tr.docChanged`, `load()` records `seenSelection` when installing a new state, and `close()` clears it. `test-page-selection-now.cjs` now includes a deterministic regression that dispatches a metadata transaction between setting the DOM selection and reading `selectionText()`, which failed before the fix and passes with it.
+
 ## Tab focus hint for CodeMirror editors, 2026-12-08
 
 The Editor and Docs Text view and both Stylesheet editors (Document Stylesheet and Shared Stylesheet) take Tab for indenting and rely on CodeMirror's Ctrl+M (Shift+Option+M on Mac) focus-mode toggle to let Tab leave the editor. Each editor's content element now references a visually hidden PUDL description (`aria-describedby` pointing to `.visually-hidden`) stating `Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.`, matching `DESIGN.md` decision 77 (no standing instructions in the status bar) and the Diagrams canvas keyboard description. `test-editor-tab-focus-hint.cjs` checks the accessible description and verifies that Ctrl+M then Tab leaves the editor in the Editor Text view and both Stylesheet dialogs.

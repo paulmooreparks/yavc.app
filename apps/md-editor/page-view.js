@@ -453,6 +453,7 @@ var schemaCache = null;
       pointerEntering = false;
       focusWithoutGesture = false;
       if (view) { view.destroy(); view = null; }
+      seenSelection = null;
       shown = null;
       o.changed();
     }
@@ -506,6 +507,7 @@ var schemaCache = null;
             setTimeout(function () { if (view && !view.composing) { if (dirty) schedule(); o.changed(true); } }, 0);
           });
         }
+        seenSelection = domSelection();
         shown = text;
         dirty = false;
         pointerEntering = false;
@@ -549,7 +551,12 @@ var schemaCache = null;
       if ((!on || sourceStale || frozen) && tr.docChanged && !tr.getMeta('fromText')) return;
       view.updateState(view.state.apply(tr));
       if (tr.scrolledIntoView) revealSelection();
-      seenSelection = domSelection();
+      /* Record the browser's selection only when this transaction set the
+         selection or changed the document. A metadata-only transaction (such
+         as suggestions or pagination) leaves the state's selection untouched,
+         and recording an unread browser selection here would make
+         syncSelection ignore it indefinitely. */
+      if (tr.selectionSet || tr.docChanged) seenSelection = domSelection();
       if (tr.docChanged || tr.selectionSet) focusWithoutGesture = false;
       /* The reader moved the selection (a click, an arrow key): the host maps it to the text. A selection the host itself mirrored is not told back. */
       if (tr.selectionSet && !tr.docChanged && !tr.getMeta('mirror') && o.selected) { o.selected(); }
