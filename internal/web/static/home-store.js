@@ -96,10 +96,15 @@
             });}finally{db.close();}}
         return transaction('readwrite',function(current,stores){if(current)return validate(current);var record=apply(null,prepared,stores);record.oldGeneration=previous?previous.generation:null;stores.state.add({source:previous?previous.migrationSource:legacy},'migration');var header=Object.assign({},record);delete header.data;stores.state.put(header,'home');return record;});
     }
+    function missingFile(){
+        var error=new Error('The file does not exist.');
+        error.code='resource-location-missing';
+        return error;
+    }
     function file(path){
         if(!validPath(path))return Promise.reject(new Error('Invalid file path.'));
         return open().then(function(db){return new Promise(function(resolve,reject){var tx=db.transaction(['entries','contents'],'readonly'),entry,blob,failure;var request=tx.objectStore('entries').get(path);
-            request.onsuccess=function(){entry=request.result;if(!entry||entry.t==='d'){failure=new Error('The file does not exist.');tx.abort();return;}var content=tx.objectStore('contents').get(entry.id);content.onsuccess=function(){var bytes=content.result;if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==entry.s){failure=new Error('The saved file is unavailable or incomplete.');tx.abort();return;}blob=new Blob([bytes]);};};tx.oncomplete=function(){resolve({entry:entry,blob:blob});};tx.onabort=tx.onerror=function(){reject(failure||tx.error);};
+            request.onsuccess=function(){entry=request.result;if(!entry||entry.t==='d'){failure=missingFile();tx.abort();return;}var content=tx.objectStore('contents').get(entry.id);content.onsuccess=function(){var bytes=content.result;if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==entry.s){failure=new Error('The saved file is unavailable or incomplete.');tx.abort();return;}blob=new Blob([bytes]);};};tx.oncomplete=function(){resolve({entry:entry,blob:blob});};tx.onabort=tx.onerror=function(){reject(failure||tx.error);};
         });});
     }
     async function put(path,blob,type,expected,current){
@@ -108,7 +113,8 @@
         if(expected!==null){prior=await file(path);if(prior.entry.revision!==expected)throw new Error('The file changed or was deleted. Your text was not saved.');
             if(prior.entry.t===type.t&&prior.blob.size===blob.size){var bytes=await Promise.all([prior.blob.arrayBuffer(),blob.arrayBuffer()]);var a=new Uint8Array(bytes[0]),b=new Uint8Array(bytes[1]);same=a.every(function(value,i){return value===b[i];})&&(prior.entry.y||'')===(type.y||'');}}
         var id=crypto.randomUUID(),payload=same?null:await blob.arrayBuffer();return transaction('readwrite',function(record,stores){validate(record);var data=parse(record.data),old=data.files[path],parent=path.slice(0,path.lastIndexOf('/'));
-            if(expected===null?!!old:!old||old.revision!==expected)throw new Error(expected===null?'The destination already exists.':'The file changed or was deleted. Your text was not saved.');
+            if(expected!==null&&(!old||old.t==='d'))throw missingFile();
+            if(expected===null?!!old:old.revision!==expected)throw new Error(expected===null?'The destination already exists.':'The file changed or was deleted. Your text was not saved.');
             if(parent&&(!data.files[parent]||data.files[parent].t!=='d')&&!Object.keys(data.files).some(function(key){return key.startsWith(parent+'/');}))throw new Error('The destination folder no longer exists.');
             if(!same)data.files[path]=Object.assign({},type,{id:id,s:blob.size,m:Date.now()});var payloads=new Map();if(!same)payloads.set(id,payload);return apply(record,{data:data,payloads:payloads},stores,current);
         });

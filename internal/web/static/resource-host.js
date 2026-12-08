@@ -27,7 +27,12 @@
             write: async function (request) {
                 request = { resource: request.resource, expectedRevision: request.expectedRevision, text: request.text,encoding:request.encoding,bom:request.bom }; await F.sync();
                 var node = F.resolve(null, request.resource);
-                if (!guest(node) || node.children) throw new Error('This resource is read-only or no longer exists.');
+                if (!node || node.children) {
+                    var missing = new Error('The file may have been renamed, moved or deleted. Nothing was saved.');
+                    missing.code = 'resource-location-missing';
+                    throw missing;
+                }
+                if (!guest(node)) throw new Error('This resource is read-only.');
                 return Object.assign({}, await F.contentResources.write(Object.assign({},request,{resource:F.displayPath(node)})), { resource: request.resource });
             },
             create: async function (request) {
