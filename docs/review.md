@@ -168,6 +168,12 @@ The three-engine gallery fixture covers preview cancellation, Apply/Undo/Redo, a
 
 The first upload attempt exposed an object passed as the file browser's DOM host; the shared default host fixes it. Source review found missing field association for template-path errors. Those errors now retain their specific message, set aria-invalid/aria-describedby and focus the field when Create is refused. A proposed Cancel finding was withdrawn after checking the documented shared-dialog button/submit paths and the passing real Cancel tests. The first desktop template test asserted the second rich rendering synchronously and now waits for the existing asynchronous source-to-page update.
 
+## Missing diagram placeholder height, 2026-12-08
+
+The missing-diagram height growth reported on 15 November (377, 459 and 541 CSS pixels) no longer reproduces on main f581cb9. A missing Canvas reference added to the existing independent host shortcodes fixture measured 104 CSS pixels in Document view and 83 in Visual and Preview. Each height was unchanged across three dependency refreshes in headless Chromium on 7 December.
+
+On 8 December the existing synthetic long note in `test-document-layout-cycle.cjs` supplied fifteen missing Canvas references. The browser sampled each visible figure after layout passes 4 through 9 at viewport widths of 1620 and 700 pixels, and at 1620 pixels with the fixture's delayed font. All 270 samples measured 104 CSS pixels, had one visible warning, and contained no page gap. The reported 82-pixel growth did not occur. Both probes used the portable package built from f581cb9. The cause of the original growth remains unconfirmed, so no fixed-height styling or renderer change is introduced. The backlog entry is closed on this evidence.
+
 ## Saved diagram dependencies, 2026-11-09
 
 Docs, Editor preview and Slides now support a diagram file shortcode through their receiving host's text reader, dependency directory and change notifications. Its form uses the shared file browser with upload, filtered extensions, optional description, width and caption. Relative references rebase after Save As. Invalid saved updates retain the last good image with a local warning; a changed base clears the previous image. The loader bounds file count, displayed figures and source bytes and checks document ownership after every asynchronous read/render.
