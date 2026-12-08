@@ -36,6 +36,19 @@ Clicking the last paragraph of a slide and immediately pressing End and Enter co
 `test-slides-insert-selection.cjs` reproduces the Text-to-Visual edit, click, End, Enter and immediate menu insertion without pauses. The table was before the slide metadata on the original package; the fixed package places both Picture and Table after the intended paragraph. The existing selection synchronization test continues to protect the table's structural selections.
 
 In Firefox and WebKit, closing the Insert a Picture dialog still placed the picture after the slide's heading instead of after the last paragraph (three-browser run 48011353910). Closing the modal dialog returned focus to the page editor without a pointer gesture inside it, and both engines placed a collapsed DOM selection at the start of the editor before ProseMirror's focus timer restored the editor's selection. The page API's `syncSelection` read that focus-restoration selection before `insertMarkdown` ran and moved the state's selection into the heading. When focus returns to the page without a pointer gesture inside it, `apps/md-editor/page-view.js` now restores the DOM selection immediately through `view.focus()` and keeps the state's selection against a collapsed focus-restoration report in `syncSelection` and `createSelectionBetween` until a pointer gesture, non-modifier key or state transaction follows. Hosted Firefox stress testing (run 48016941111) also exposed a second race: pressing End right after clicking an unfocused paragraph could land in the window before ProseMirror's 20 ms focus timer ran and before Firefox delivered `selectionchange`, causing ProseMirror's focus timer to revert the DOM selection back to the clicked offset and split the word on Enter. `End` and `Home` on the last or first visual line of a textblock now dispatch their `TextSelection` directly inside the key handler so ProseMirror's state and DOM observer stay current in the same keydown turn; the fix does not depend on ProseMirror's 20 ms focus timer value. The two Firefox and WebKit set-aside lines for `test-slides-insert-selection.cjs` are removed with this change.
+## Pagination during a burst of typing, 2026-12-08
+
+The page measured the whole document between keystrokes because each document change queued a frame. The 342-page tall-row fixture in `test-document-layout-cycle.cjs` showed the pauses between keys in all three browsers on Windows. The page now keeps its mapped gaps while edits arrive, and waits for 300 ms without a document change before measuring. The host's settled signal counts the wait and each subsequent pass. Font, resize and picture reports received during the wait are included in the next measurement.
+
+The 16-character keyboard edit produced the following measurements, with the line-start search improvement already in both packages. The pass counts include the click and caret movement before typing. The time to settle includes the test's 120 stable animation frames.
+
+| Browser | Passes before | Passes after | Typing before | Typing after | Edit to settled before | Edit to settled after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebKit | 6 | 3 | 9.11 s | 0.55 s | 22.21 s | 11.53 s |
+| Chromium | 34 | 5 | 49.11 s | 0.31 s | 53.45 s | 6.95 s |
+| Firefox | 33 | 5 | 36.23 s | 0.20 s | 41.81 s | 4.62 s |
+
+The updated tall-row case counts layout passes between the first and last keystrokes, allows one already queued pass, and still requires the edit to settle and the idle counters to remain fixed. The new assertion failed on WebKit before the change with three passes during typing. All three browsers made zero passes during the typing burst with the change, and the complete layout-cycle test passed in Chromium and WebKit.
 
 ## Host-owned saves and document messages, 2026-12-08
 

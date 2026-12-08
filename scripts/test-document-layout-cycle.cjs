@@ -174,14 +174,27 @@ function settle({frames,limit}){
                     if(a2.scroll!==first.now.scroll)failures.push(`${label}: the scroll position is ${a2.scroll} and not ${first.now.scroll} after the trip`);
                     if(c2.changes!==c0.changes)failures.push(`${label}: scrolling changed the layout ${c2.changes-c0.changes} times`);
                     // An edit near the start is laid out again, and then the page settles again.
-                    await page.locator('#document .ProseMirror > p').first().click();await page.keyboard.press('Control+Home');await page.keyboard.type('Synthetic edit. ');
+                    await page.locator('#document .ProseMirror > p').first().click();await page.keyboard.press('Control+Home');
+                    // Consecutive keystrokes must not each start a full pass over the tall-row document. Allow a pass queued before the first edit.
+                    if(shape.tallBox)await page.evaluate(()=>{
+                        window.typingPasses=[];
+                        window.countTypingPasses=()=>window.typingPasses.push(Number(document.querySelector('#document [data-page-count]').dataset.layoutPasses));
+                        document.addEventListener('keydown',window.countTypingPasses,true);
+                    });
+                    await page.keyboard.type('Synthetic edit. ');
+                    if(shape.tallBox){
+                        const samples=await page.evaluate(()=>{document.removeEventListener('keydown',window.countTypingPasses,true);return window.typingPasses;});
+                        const during=samples.at(-1)-samples[0];
+                        if(samples.length!==16||!Number.isFinite(during)||during>1)failures.push(`${label}: ${samples.length} keystrokes and ${during} layout passes during typing (expected 16 and at most 1)`);
+                        console.log(`${label}: ${during} layout passes during typing`);
+                    }
                     // The edit must be laid out again. The count is read after the page settles rather than within a fixed time: in WebKit on the hosted
                     // runner the passes for a 342-page document kept the page busy past an 8 s wait, although they were counted (backlog, 2026-11-30).
                     // A true cycle still fails. Settling needs 120 frames in a row with one arrangement, so a layout that keeps changing never settles
                     // within 60 s. A cycle the guard stops does settle, so the guard's mark after the edit fails the test as well.
                     const edited=await page.evaluate(settle,{frames:120,limit:60000});
                     if(!edited.settled)failures.push(`${label}: after an edit the page did not settle`);
-                    {const seen=await page.evaluate(()=>({typed:(document.querySelector('#document .ProseMirror')?.textContent||'').includes('Synthetic edit.'),passes:Number(document.querySelector('#document [data-page-count]').getAttribute('data-layout-passes')),stopped:document.querySelector('#document [data-page-count]').hasAttribute('data-layout-stopped')}));if(!(seen.passes>c2.passes))failures.push(`${label}: the edit was not counted as a layout pass (typed text in the document: ${seen.typed}, passes ${c2.passes} before and ${seen.passes} after the page settled, cycle guard stopped: ${seen.stopped})`);if(seen.stopped)failures.push(`${label}: the layout was stopped by the cycle guard after an edit to a document that settles`);}
+                    {const seen=await page.evaluate(()=>({typed:(document.querySelector('#document .ProseMirror')?.textContent||'').includes('Synthetic edit.'),passes:Number(document.querySelector('#document [data-page-count]').getAttribute('data-layout-passes')),stopped:document.querySelector('#document [data-page-count]').hasAttribute('data-layout-stopped')}));if(shape.tallBox&&!seen.typed)failures.push(`${label}: typing did not put the edit into the document`);if(!(seen.passes>c2.passes))failures.push(`${label}: the edit was not counted as a layout pass (typed text in the document: ${seen.typed}, passes ${c2.passes} before and ${seen.passes} after the page settled, cycle guard stopped: ${seen.stopped})`);if(seen.stopped)failures.push(`${label}: the layout was stopped by the cycle guard after an edit to a document that settles`);}
                     if(shape.note&&!shape.slow){
                         const before=await page.evaluate(()=>({pages:window.arrangement().pages,columns:window.liveColumns(),passes:document.querySelector('#document [data-layout-passes]').dataset.layoutPasses}));
                         // WebKit supplies fontfaces on native events but does not expose the FontFaceSetLoadEvent constructor. These test events provide that documented data explicitly.
