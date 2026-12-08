@@ -429,6 +429,10 @@
                 /* A picture pressed on the canvas opens the picture dialog. */
                 editBlock: function (src) { return window.yavcMdEditor ? window.yavcMdEditor.editBlock(src, picturesHost()) : undefined; },
                 markdownOf: function (doc) { return engine().then(function (m) { return m.markdown(doc); }); },
+                /* The same conversion without waiting, as Docs gives its page (workspace.js), for the page's flush. Without it a flush with edits not yet
+                   copied to the text failed, so a form the kit opens, which flushes first, refused to open after typing on the canvas. The page view is
+                   made only after the engine has loaded (pageView), so ENGINE is there. */
+                markdownNow: function (doc) { if (!ENGINE) { throw new Error('The Markdown engine has not loaded.'); } return ENGINE.markdown(doc); },
                 sourceOf: function (src) { return deckEngine().then(function (m) { return m.source(src); }); },
                 wrapOf: function (line) { return deckEngine().then(function (m) { return m.container(line); }); },
                 inlineOf: function (src) { return deckEngine().then(function (m) { return m.inline(src); }); },
