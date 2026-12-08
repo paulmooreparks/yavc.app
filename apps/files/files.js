@@ -347,16 +347,45 @@
             say('Copied to ~/' + F.realOf(c).name + '.');
         }
 
+        /* The first name like name (2).ext that is free in dir and not already taken by this upload. */
+        function freeName(dir, name, taken) {
+            var dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+            for (var n = 2; ; n++) { var next = stem + ' (' + n + ')' + ext; if (!F.childNamed(dir, next) && !taken.has(next)) { return next; } }
+        }
+        /* Uploading a name that is already a file in the folder asks first, once for the whole upload: Replace overwrites, Keep Both gives each new file
+           the first free number, and Cancel uploads nothing (DESIGN.md decision 223; the mockup approved on 2026-12-08). A folder of the same name is
+           still refused by the upload itself. */
+        function askCollisions(dir, names, others) {
+            var esc = window.yavcUtil.esc, where = F.displayPath(dir).replace(/\/$/, ''), one = names.length === 1;
+            var listed = names.slice(0, 8).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + (names.length > 8 ? '<li>and ' + (names.length - 8) + ' more</li>' : '');
+            var body = one
+                ? '<p>' + esc('A file named ' + names[0] + ' is already in ' + where + '. Replace overwrites it with the one you are uploading. Keep Both uploads yours as ' + freeName(dir, names[0], new Set()) + '.') + '</p>'
+                : '<p>' + esc('These files are already in ' + where + ':') + '</p><ul class="fm-collisions">' + listed + '</ul><p>' +
+                    esc('Your choice applies to all ' + names.length + '. Keep Both gives each new file a number, as ' + freeName(dir, names[0], new Set()) + '.' + (others ? ' Your other ' + others + (others === 1 ? ' file uploads' : ' files upload') + ' either way.' : '')) + '</p>';
+            return window.yavcDialog.open({ title: one ? 'Replace ' + names[0] + '?' : 'Replace ' + names.length + ' files?', body: body, warn: true, signal: lifetime.signal,
+                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'replace', label: one ? 'Replace' : 'Replace All', danger: true, submit: false }, { id: 'keep', label: 'Keep Both', primary: true }]
+            }).then(function (r) { return r.value === 'replace' || r.value === 'keep' ? r.value : null; });
+        }
         async function uploadFiles(files) {
             var dir = cwd();
             if (!inHome(dir)) { say('Files can only go into your home directory (~)' + (F.mounted ? ' or under /wwwroot.' : '.'), true); return; }
-            var done = 0, errors = [];
+            var clashing = files.filter(function (f) { var there = F.childNamed(dir, f.name); return there && !there.children; }), choice = null;
+            if (clashing.length) {
+                choice = await askCollisions(dir, clashing.map(function (f) { return f.name; }), files.length - clashing.length);
+                if (!choice || cwd() !== dir) { say('Nothing was uploaded.'); return; }
+            }
+            var done = 0, replaced = 0, kept = [], errors = [], taken = new Set();
             for (var i = 0; i < files.length; i++) {
-                var res = await F.upload(dir, files[i]);
-                if (res.error) { errors.push(res.error); } else { done++; }
+                var file = files[i];
+                if (clashing.indexOf(file) >= 0) {
+                    if (choice === 'keep') { var name = freeName(dir, file.name, taken); taken.add(name); file = new File([file], name, { type: file.type, lastModified: file.lastModified }); kept.push(name); }
+                    else { replaced++; }
+                }
+                var res = await F.upload(dir, file);
+                if (res.error) { errors.push(res.error); if (choice === 'keep' && file !== files[i]) { kept.pop(); } else if (clashing.indexOf(files[i]) >= 0) { replaced--; } } else { done++; }
             }
             b.refresh();
-            say(done ? 'Uploaded ' + done + (done === 1 ? ' file.' : ' files.') : '');
+            say(done ? 'Uploaded ' + done + (done === 1 ? ' file' : ' files') + (replaced ? ', replacing ' + replaced : '') + (kept.length ? '; ' + (kept.length === 1 ? '1 kept as ' + kept[0] : kept.length + ' kept with a number') : '') + '.' : '');
             /* What failed is a notice of its own, so it outlasts the status line's count of what went in. */
             if (errors.length) { say(errors.join('; '), true); }
         }
