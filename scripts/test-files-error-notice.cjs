@@ -32,6 +32,11 @@ const command=(p,id)=>p.evaluate(id=>{window.filesCommand=pudlCommands.run(id,nu
         await move('box','~/dest');await notices().first().waitFor();
         await p.locator('tr.fm-row[data-name="dest"]').dblclick();
         await p.waitForFunction(()=>!document.querySelector('.pc-files .yavc-notice:not([hidden])'));
+        // A folder that cannot be loaded says its reason as it is, without the "Error: " that String() would put before it.
+        await command(p,'home');await p.locator('tr.fm-row[data-name="dest"]').waitFor();
+        await p.evaluate(async()=>{const F=await yavcUtil.siteFs(),load=F.load;F.load=function(node){if(node&&node.name==='dest'){F.load=load;return Promise.reject(new Error('The folder could not be read.'));}return load.apply(this,arguments);};});
+        await p.locator('tr.fm-row[data-name="dest"]').dblclick();await notices().first().waitFor();
+        assert.equal((await notices().first().locator('.notice-body').textContent()).trim(),'The folder could not be read.',engine+': the notice says the reason without "Error: "');
         assert.deepEqual(errors,[]);
         console.log(engine+': a failed move in Files is a lasting notice that a second failure replaces, Dismiss hides and another folder clears.');
     }catch(err){console.error(engine,err);process.exitCode=1;}finally{await b.close();}
