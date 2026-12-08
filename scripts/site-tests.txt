@@ -75,6 +75,7 @@ test-save-name-selection.cjs
 test-shortcode-catalog.cjs
 test-site-dialogs.cjs
 test-slides-filmstrip.cjs
+test-slides-insert-selection.cjs
 test-slides-presentation.cjs
 test-source-bytes.cjs
 test-source-history.cjs
