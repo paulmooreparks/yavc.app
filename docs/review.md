@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## PowerPoint export of multiple tables, 2026-12-08
+
+The PowerPoint writer used only the first table in each layout region. It now allocates space for every table in the region and checks that every table read from the slide was written. If they cannot fit or a layout cannot hold them, the export refuses with the slide number and layout rather than producing an incomplete deck. `test-slides-export-tables.cjs` failed on the original package with the second table missing; it now checks both tables' editable cells and separation in the slide XML, and the refusal for a title layout.
+
 ## Host-owned saves and document messages, 2026-12-08
 
 Docs now acknowledges a host-owned save with the saved revision and text. It verifies the acknowledgement against the host resource service, updates recovery to the new revision, and retains any edits made while the host saved. The host settings also govern the name in save and conflict messages and omit Save As advice when file commands are unavailable. `test-docs-file-commands.cjs` covers acknowledgement, a newer edit surviving a restart, and the messages with names and file commands hidden. The new test failed on the original package and passed on the updated package in headless Chromium.
