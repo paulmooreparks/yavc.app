@@ -478,9 +478,29 @@
         function refreshWrap(){
             if(wrapQueued)return;wrapQueued=true;Promise.resolve().then(function(){wrapQueued=false;if(destroyed||!view)return;view.dispatch({effects:wrapComp.reconfigure(wrapOn&&!longLinesActive()?CM.EditorView.lineWrapping:[])});commandsChanged();});
         }
+        /* The indent a file uses, read when it is opened, so that Tab and Shift+Tab keep the file's own style: a tab when more indented lines start with
+           a tab than with spaces, else the step by which a line most often goes in from the line above it, from 2 to 8 spaces. The most common width of
+           all indented lines would be the second level in a file with nesting, so the step is counted, and a step of one space, as the stars of a
+           block comment make, is not. A file with no such step keeps CodeMirror's default. Only the first 5,000 lines are read. */
+        function indentFrom(raw) {
+            var lines = String(raw || '').split(/\r\n|\r|\n/, 5000), tabs = 0, spaced = 0, steps = {}, previous = 0;
+            lines.forEach(function (line) {
+                if (!line.trim()) { return; }
+                var lead = /^[ \t]*/.exec(line)[0];
+                if (lead[0] === '\t') { tabs++; return; }
+                var width = lead.length;
+                if (width) { spaced++; }
+                if (width - previous >= 2 && width - previous <= 8) { steps[width - previous] = (steps[width - previous] || 0) + 1; }
+                previous = width;
+            });
+            if (tabs && tabs >= spaced) { return CM.indentUnit.of('\t'); }
+            var best = 0; Object.keys(steps).forEach(function (step) { if (!best || steps[step] > steps[best] || steps[step] === steps[best] && +step < +best) { best = step; } });
+            return best ? CM.indentUnit.of(new Array(+best + 1).join(' ')) : [];
+        }
         function extensionsFor(tab,raw) {
             var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
             return [
+                    indentFrom(raw),
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(),
                     sourceHistory.extension(raw), longLineField, CM.drawSelection(), CM.dropCursor(), CM.indentOnInput(),
                     hostSuggestions?hostSuggestions.extension:[],
