@@ -199,6 +199,12 @@
         for (var j = 0; j < kids.length; j++) { if (kids[j].name === name) { return kids[j]; } }
         return null;
     }
+    /* The first name like name (2).ext that is free in d and not in taken (a Set, for several files going in at once): what Keep Both gives a file
+       whose name is already there (DESIGN.md decision 223). A name without an extension, or one that starts with a dot, takes the number at its end. */
+    function freeName(d, name, taken) {
+        var dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+        for (var n = 2; ; n++) { var next = stem + ' (' + n + ')' + ext; if (!childNamed(d, next) && !(taken && taken.has(next))) { return next; } }
+    }
 
     /* Splits a path into the directory part and the last name. */
     function splitPath(path) {
@@ -1250,7 +1256,7 @@
         resolve: resolve,
         pathOf: pathOf,
         displayPath: displayPath,
-        childNamed: childNamed,
+        childNamed: childNamed, freeName: freeName,
         splitPath: splitPath,
         realOf: realOf,
         validName: validName,

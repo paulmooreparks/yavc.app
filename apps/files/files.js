@@ -302,9 +302,12 @@
                         return null;
                     } });
                     if (dest == null || destroyed) { return; }
-                    var e3 = await F.move(dir, c, dest,undefined,{signal:lifetime.signal});
+                    var folder = F.resolve(dir, dest), asked = await collision(folder, c, 'move'), was = c.name;
+                    if (!asked.choice) { say('Nothing was moved.'); return; }
+                    var e3 = await F.move(dir, c, asked.choice === 'keep' ? F.displayPath(folder).replace(/\/$/, '') + '/' + asked.name : dest,undefined,{signal:lifetime.signal});
                     if (e3) { say(e3, true); return; }
-                    b.refresh(); say('Moved ' + c.name + ' to ' + dest + '.');
+                    /* The move renames the node itself, so the message takes the name it had. */
+                    b.refresh(); say('Moved ' + was + ' to ' + dest + (asked.choice === 'keep' ? ' as ' + asked.name : asked.choice === 'replace' ? ', replacing the file that was there' : '') + '.');
                     return;
                 }
                 case 'delete': {
@@ -341,22 +344,45 @@
             say('Downloaded ' + name + '.');
         }
 
-        async function copyHome(c) {
-            var res = await F.copy(F.home(), c, '~/');
-            if (res.error) { say(res.error, true); return; }
-            say('Copied to ~/' + F.realOf(c).name + '.');
+        /* A file going into a folder that has a file of its name asks first (yavcDialog.askReplace; DESIGN.md decision 223): 'replace', 'keep' with
+           the name Keep Both gives it, null for Cancel, or 'free' when nothing is in the way. A folder of the name, or a folder going in, is left to the
+           file service, which refuses it. */
+        async function collision(folder, node, verb) {
+            var there = F.childNamed(folder, node.name);
+            if (!there || there === F.realOf(node) || there.children || node.children) { return { choice: 'free', name: node.name }; }
+            var keep = F.freeName(folder, node.name);
+            var choice = await window.yavcDialog.askReplace([node.name], { verb: verb, where: F.displayPath(folder).replace(/\/$/, ''), keep: keep, signal: lifetime.signal });
+            return { choice: destroyed ? null : choice, name: choice === 'keep' ? keep : node.name };
         }
-
+        async function copyHome(c) {
+            var asked = await collision(F.home(), F.realOf(c), 'copy');
+            if (!asked.choice) { say('Nothing was copied.'); return; }
+            var res = await F.copy(F.home(), c, '~/' + asked.name);
+            if (res.error) { say(res.error, true); return; }
+            say('Copied to ~/' + asked.name + (asked.choice === 'replace' ? ', replacing the file that was there.' : '.'));
+        }
+        /* Uploading names that are already files in the folder asks once for the whole upload: Replace overwrites, Keep Both gives each new file the first
+           free number, and Cancel uploads nothing (the mockup approved on 2026-12-08). */
         async function uploadFiles(files) {
             var dir = cwd();
             if (!inHome(dir)) { say('Files can only go into your home directory (~)' + (F.mounted ? ' or under /wwwroot.' : '.'), true); return; }
-            var done = 0, errors = [];
+            var clashing = files.filter(function (f) { var there = F.childNamed(dir, f.name); return there && !there.children; }), choice = null;
+            if (clashing.length) {
+                choice = await window.yavcDialog.askReplace(clashing.map(function (f) { return f.name; }), { verb: 'upload', where: F.displayPath(dir).replace(/\/$/, ''), keep: F.freeName(dir, clashing[0].name), others: files.length - clashing.length, signal: lifetime.signal });
+                if (!choice || destroyed || cwd() !== dir) { say('Nothing was uploaded.'); return; }
+            }
+            var done = 0, replaced = 0, kept = [], errors = [], taken = new Set();
             for (var i = 0; i < files.length; i++) {
-                var res = await F.upload(dir, files[i]);
-                if (res.error) { errors.push(res.error); } else { done++; }
+                var file = files[i];
+                if (clashing.indexOf(file) >= 0) {
+                    if (choice === 'keep') { var name = F.freeName(dir, file.name, taken); taken.add(name); file = new File([file], name, { type: file.type, lastModified: file.lastModified }); kept.push(name); }
+                    else { replaced++; }
+                }
+                var res = await F.upload(dir, file);
+                if (res.error) { errors.push(res.error); if (choice === 'keep' && file !== files[i]) { kept.pop(); } else if (clashing.indexOf(files[i]) >= 0) { replaced--; } } else { done++; }
             }
             b.refresh();
-            say(done ? 'Uploaded ' + done + (done === 1 ? ' file.' : ' files.') : '');
+            say(done ? 'Uploaded ' + done + (done === 1 ? ' file' : ' files') + (replaced ? ', replacing ' + replaced : '') + (kept.length ? '; ' + (kept.length === 1 ? '1 kept as ' + kept[0] : kept.length + ' kept with a number') : '') + '.' : '');
             /* What failed is a notice of its own, so it outlasts the status line's count of what went in. */
             if (errors.length) { say(errors.join('; '), true); }
         }
