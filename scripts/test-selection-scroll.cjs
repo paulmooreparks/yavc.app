@@ -72,12 +72,12 @@ const paragraphs=Array.from({length:101},(_,i)=>(i===0||i===50||i===100?'Needle 
    if(app!=='slides'&&!rich){
     await bar.getByRole('button',{name:'Close',exact:true}).click();
     const lines=await p.evaluate(()=>yavcCodeMirror.EditorView.findFromDOM(document.querySelector('.cm-editor')).state.doc.lines);
-    for(const line of [lines,1]){await command(p,'go-to-line');const field=p.locator('.cm-goto-line input[name=line]');await field.fill(String(line));await field.press('Enter');await field.waitFor({state:'detached'});await commandVisible(p,false,'Go to Line '+line);}
+    for(const line of [lines,1]){await command(p,'go-to-line');const field=app==='diagrams'?p.locator('.cm-goto-line input[name=line]'):p.getByRole('region',{name:'Go to Line',exact:true}).getByRole('spinbutton',{name:'Line',exact:true});await field.fill(String(line));await field.press('Enter');await field.waitFor({state:'hidden'});await commandVisible(p,false,'Go to Line '+line);}
    }
    if(app==='docs'){
     if(rich)await bar.getByRole('button',{name:'Close',exact:true}).click();
     if(rich){
-     phase=app+' '+mode+' Go to Line from page';await command(p,'go-to-line');const field=p.locator('.cm-goto-line input[name=line]');await field.fill('101');await field.press('Enter');await field.waitFor({state:'detached'});await commandVisible(p,false,phase);
+     phase=app+' '+mode+' Go to Line from page';await command(p,'go-to-line');const field=p.getByRole('region',{name:'Go to Line',exact:true}).getByRole('spinbutton',{name:'Line',exact:true});await field.fill('101');await field.press('Enter');await field.waitFor({state:'hidden'});await commandVisible(p,false,phase);
     }
     await action(p,app,'view',{mode:'text'});
     await action(p,app,'set-text',{text:'# Upper\n\nStart target.\n\n'+paragraphs.slice(1,-1).join('\n\n')+'\n\n# Lower\n\nEnd target.\n'});await action(p,app,'view',{mode:viewMode});

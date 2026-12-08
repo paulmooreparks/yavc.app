@@ -2910,7 +2910,8 @@
                 el.surface.prepend(goLineBar);
                 if (window.pudlFields) { window.pudlFields.enhance(goLineBar); }
                 var number = goLineBar.querySelector('input[type="number"]'), notice = goLineBar.querySelector('[data-go-line="error"]');
-                function field() { return goLineBar.querySelector('[role="spinbutton"]') || number; }
+                /* pudl-fields.js documents the replacement text field and its aria-invalid state on a refused entry. */
+                function field() { return goLineBar.querySelector('input[type="text"]') || number; }
                 function problem(on) {
                     notice.hidden = !on;
                     if (on) { number.setAttribute('aria-invalid', 'true'); refreshGoLine(); }
@@ -2919,7 +2920,7 @@
                 goLineBar.addEventListener('input', function (e) { if (e.target === number || e.target === field()) { problem(false); } });
                 goLineBar.querySelector('form').addEventListener('submit', function (e) {
                     e.preventDefault();
-                    var line = Number(number.value), invalid = field().getAttribute('aria-invalid') === 'true' && number.getAttribute('aria-invalid') !== 'true';
+                    var line = Number(number.value), invalid = field() !== number && field().getAttribute('aria-invalid') === 'true';
                     if (invalid || !Number.isInteger(line) || line < 1 || line > view.state.doc.lines) { problem(true); field().focus(); return; }
                     view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
                     closeGoLine(true);
@@ -2937,7 +2938,7 @@
             if (window.pudlFields) { window.pudlFields.refresh(input); }
             goLineBar.hidden = false;
             refreshGoLine();
-            var visible = goLineBar.querySelector('[role="spinbutton"]') || input;
+            var visible = goLineBar.querySelector('input[type="text"]') || input;
             visible.focus(); if (visible.type === 'text') { visible.select(); }
         }
         async function goToLine() {
