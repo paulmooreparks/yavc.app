@@ -15,6 +15,7 @@ test-custom-shortcodes.cjs
 test-deck-history.cjs
 test-diagram-chrome.cjs
 test-diagram-conversion.cjs
+test-diagram-current-export.cjs
 test-diagram-outline.cjs
 test-diagram-pickers.cjs
 test-diagram-press-redraw.cjs

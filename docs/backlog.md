@@ -20,6 +20,7 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 ## Diagrams
 
+- **Save As once stayed at Saving… in Canvas.** Create a blank Canvas, place an oval, a rounded rectangle and a text-only node, label them in the Inspector, connect the oval to the rectangle, label the connector, then move and resize the rectangle. Undo both geometry changes and redo both. Click Save, type `review-flow.canvas` in the Save As picker and click Save. In the first run on 2026-12-08, the picker stayed busy with all controls disabled for at least 12 seconds; no page error was reported. Three later fresh runs of the same sequence saved and reopened successfully. The cause is not established. Evidence: `yavc.app-builder-diagrams-review/.local/review-run3/test-builder-diagrams-review.cjs.log` and `yavc.app-builder-diagrams-review/.local/diagram-evidence/failed-save-reopen.png`.
 
 ## Firefox page loads that do not commit on the hosted runner (2026-11-28)
 

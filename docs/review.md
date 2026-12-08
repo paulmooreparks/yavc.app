@@ -3,6 +3,11 @@
 ## PUDL menu and toolbar lifetime, 2026-12-08
 
 PUDL 0.115.0 lets a read-only Docs instance omit its entire menu bar contribution and lets a disposing workspace release its toolbar observers. The portable host regression `test-docs-pudl-lifetime.cjs` found an extra Docs identity title and two retained observers with PUDL 0.114.0. Both cases passed with the upgraded distribution. The release provenance and consumer changes are recorded in [PUDL 0.115.0 integration](pudl-upgrade-0.115.0.md).
+## Current drawing in diagram exports, 2026-12-08
+
+Editing D2 or Mermaid text schedules a draw after 300 ms. The download commands previously took the last rendered SVG, even if this draw had not started. The four immediate SVG and PNG downloads from the working review matched the previous drawing byte for byte. An export now owns the open diagram, its text and format. It starts a queued draw immediately or joins the matching draw already in progress, and takes only a successful drawing of that source. A failed or superseded draw refuses with a notice. PNG also checks that the source is still current after rasterizing the captured SVG. The live render action uses the same ownership check and continues to request a fresh draw.
+
+`test-diagram-current-export.cjs` failed before the change for both formats in D2 and Mermaid. It checks the new label in SVG, compares PNG pixels with a completed rendering of the same revised source, and requires that an invalid new source produce a refusal without a download.
 
 ## PowerPoint export of multiple tables, 2026-12-08
 
