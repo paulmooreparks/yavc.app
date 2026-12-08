@@ -4,7 +4,9 @@ A person who types in Docs, formats a word, switches views, opens a dialog and s
 
 ## What is promised
 
-**The editing surfaces.** Both have the role `textbox` and `aria-multiline="true"`. The rich view is named "The Document, as Its Page". The Markdown view is named "Text of " followed by the file name, for example "Text of Document.docs.md". The names are what screen reader users hear, so they are not changed for scripts.
+**The editing surfaces.** Both have the role `textbox` and `aria-multiline="true"`. The rich view is named "The Document, as Its Page". The Markdown view is named "Text of " followed by the file name, for example "Text of Document.docs.md". When the host sets `documentName: false`, the Markdown view is named "Document text". Screen reader users hear these names, so they are not changed for scripts.
+
+**Checklist controls.** Each checkbox in the editable page has an accessible name made from its state ("Done" or "Not Done") and the text of its own list item. For example, "Done: Call the client back" identifies a checked task. Nested list items have their own names, and the name follows edits to the item as well as changes in its checked state. An empty task is identified as an empty checklist item.
 
 **The ready signal.** A surface accepts typing when it is not `aria-busy="true"`, which is a documented ARIA state. A script waits for that state to go before it types. After a click, a script also waits one animation frame before it types, because the page view takes the browser's selection a frame late (the backlog item "The page view takes the browser's selection a frame late" in `backlog.md`). That sentence is removed when the defect is fixed.
 

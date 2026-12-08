@@ -479,6 +479,7 @@
             if(wrapQueued)return;wrapQueued=true;Promise.resolve().then(function(){wrapQueued=false;if(destroyed||!view)return;view.dispatch({effects:wrapComp.reconfigure(wrapOn&&!longLinesActive()?CM.EditorView.lineWrapping:[])});commandsChanged();});
         }
         function extensionsFor(tab,raw) {
+            var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
             return [
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(),
                     sourceHistory.extension(raw), longLineField, CM.drawSelection(), CM.dropCursor(), CM.indentOnInput(),
@@ -503,7 +504,7 @@
                     // Each line takes its direction from its own first strong character, so a Hebrew or Arabic line sits at the right (docs: CodeMirror's perLineTextDirection).
                     CM.EditorView.perLineTextDirection.of(true),
                     window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [],
-                    CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': 'Text of ' + tab.name, spellcheck: 'false' } : { 'aria-label': 'Text of ' + tab.name }),
+                    CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, spellcheck: 'false' } : { 'aria-label': textName }),
                     CM.EditorView.updateListener.of(function (u) {
                         if(u.docChanged&&u.startState.field(longLineField)!==u.state.field(longLineField))refreshWrap();
                         if(hostSuggestions&&tabs[active]===tab)hostSuggestions.update(u);
