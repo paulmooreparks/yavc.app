@@ -64,6 +64,26 @@ const RICH='The Document, as Its Page',MARKDOWN='Text of Document.docs.md';
     await find.getByRole('button',{name:'Close',exact:true}).click();await find.waitFor({state:'hidden'});
     // 6. The menus have their names where they are visible.
     if(width<1000)for(const name of ['File','Edit','Format','View'])if(!await page.getByRole('button',{name,exact:true}).isVisible())failures.push(`${label}: the ${name} menu is not there`);
+    // A checkbox must be identifiable by its item text, even among items in the same state. Edits and toggles must update its name.
+    if(width>=1000){
+     await page.getByRole('button',{name:'Text',exact:true}).click();await markdown.waitFor();await markdown.click();
+     await page.keyboard.press('ControlOrMeta+a');await page.keyboard.insertText('- [ ] Call the client back\n  - [x] Review notes\n- [x] Record follow-up\n');
+     await page.getByRole('button',{name:'Visual',exact:true}).click();await rich.waitFor();await notBusy();
+     await rich.getByText('Call the client back',{exact:true}).waitFor();
+     const task=name=>rich.getByRole('checkbox',{name,exact:true});
+     assert.equal(await task('Not Done: Call the client back').count(),1,`${label}: the unchecked parent checkbox names its own item`);
+     assert.equal(await task('Done: Review notes').isChecked(),true);
+     assert.equal(await task('Done: Record follow-up').isChecked(),true);
+     await rich.getByText('Call the client back',{exact:true}).click();await frame();await page.keyboard.press('End');await page.keyboard.type(' today');
+     await rich.getByText('Call the client back today',{exact:true}).waitFor();
+     const renamed=task('Not Done: Call the client back today');await renamed.waitFor();
+     assert.equal(await task('Not Done: Call the client back').count(),0,`${label}: editing the item removes its old accessible name`);
+     await renamed.click();const checked=task('Done: Call the client back today');await checked.waitFor();assert.equal(await checked.isChecked(),true);
+     await task('Done: Review notes').focus();await page.keyboard.press('Space');const unchecked=task('Not Done: Review notes');await unchecked.waitFor();assert.equal(await unchecked.isChecked(),false);
+     assert.equal(await task('Done: Record follow-up').isChecked(),true,`${label}: the other task stays checked`);
+     await command('Save','File');await page.waitForFunction(()=>fixture.writes.length===3);
+     const checklist=(await written()).at(-1);assert.match(checklist,/^- \[x\] Call the client back today$/m);assert.match(checklist,/^\s+- \[ \] Review notes$/m);assert.match(checklist,/^- \[x\] Record follow-up$/m);
+    }
    }catch(error){failures.push(`${label}: ${String(error.message).split('\n').slice(0,3).join(' ').slice(0,300)}`);}finally{await page.close();}
   }
   await browser.close();

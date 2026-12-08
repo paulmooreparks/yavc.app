@@ -105,6 +105,20 @@ var schemaCache = null;
     var raw=dom.getAttribute('data-critic-raw');if(!raw||raw.length>65542)return false;
     try{var data=window.yavcMdEngine.current().inlineReview(raw);return {src:data.src,kind:data.kind,html:window.yavcHTML.clean(data.html),cellSafe:data.cellSafe};}catch(err){return false;}
   }
+  /* Name the checkbox with its own item's text. Nested lists have their own
+     checkboxes and must not contribute their labels to the parent. */
+  function taskBoxName(node) {
+    var parts = [];
+    node.descendants(function (child) {
+      if (child.type.name === 'bullet_list' || child.type.name === 'ordered_list') return false;
+      if (child.type.name === 'paragraph') {
+        parts.push(child.textBetween(0, child.content.size, ' ', ' '));
+        return false;
+      }
+    });
+    var label = parts.join(' ').replace(/\s+/g, ' ').trim();
+    return (node.attrs.checked ? 'Done: ' : 'Not Done: ') + (label || 'Empty checklist item');
+  }
   function schemaOf(PM) {
     if (schemaCache) return schemaCache;
     var table = PM.tableNodes({ tableGroup: 'block', cellContent: 'inline*', cellAttributes: {
@@ -201,7 +215,7 @@ var schemaCache = null;
             } }],
           toDOM: function (n) {
             if (n.attrs.checked === null) return ['li', { dir: 'auto' }, 0];
-            var box = { type: 'checkbox', tabindex: '0', 'aria-label': n.attrs.checked ? 'Done' : 'Not Done' };
+            var box = { type: 'checkbox', tabindex: '0', 'aria-label': taskBoxName(n) };
             if (n.attrs.checked) box.checked = '';
             return ['li', { class: 'pm-task', dir: 'auto' }, ['span', { class: 'pm-check', contenteditable: 'false' }, ['input', box]], ['div', { class: 'pm-task-body' }, 0]];
           } },
@@ -470,7 +484,7 @@ var schemaCache = null;
           o.page.replaceChildren();
           view = new PM.EditorView(o.page, {
             state: state,
-            nodeViews: { table: tableView, source_block: sourceView, container: boxView, columns: boxView, shortcode: inlineView,critic:criticView,footnote:footnoteView,footnote_ref:footnoteView },
+            nodeViews: { table: tableView, list_item: taskItemView, source_block: sourceView, container: boxView, columns: boxView, shortcode: inlineView,critic:criticView,footnote:footnoteView,footnote_ref:footnoteView },
             markViews: { host_span: hostSpanView },
             handlePaste: handlePaste,
             // HTML pasted from another program is made safe before the
@@ -1373,6 +1387,24 @@ var schemaCache = null;
           }
         }
       });
+    }
+
+    /* ProseMirror's NodeView update keeps the checkbox name current as its
+       paragraph changes. Toggling still redraws the checkbox from the schema. */
+    function taskItemView(node) {
+      var made = PM.DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+      if (node.attrs.checked === null) return made;
+      var box = made.dom.querySelector(':scope > .pm-check input');
+      return {
+        dom: made.dom, contentDOM: made.contentDOM,
+        update: function (next) {
+          if (next.type !== node.type || next.attrs.checked !== node.attrs.checked) return false;
+          var label = taskBoxName(next);
+          if (box.getAttribute('aria-label') !== label) box.setAttribute('aria-label', label);
+          return true;
+        },
+        ignoreMutation: function (m) { return m.type === 'attributes' && m.target === box && m.attributeName === 'aria-label'; }
+      };
     }
 
     /* Clicking a task item's box ticks or unticks the item, as one change

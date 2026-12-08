@@ -64,6 +64,12 @@ const FILE = ['new', 'new-template', 'new-markdown', 'open', 'save-as', 'import-
                         assert.equal(await p.locator('#document .yavc-notice:visible').filter({ hasText: 'changed elsewhere' }).count(), 0);
                     } else if (setting === 'private') {
                         // The host hides file commands and document names, including in save and conflict messages.
+                        await p.getByRole('button', { name: 'Text', exact: true }).click();
+                        await p.locator('#document .cm-content').waitFor({ state: 'visible' });
+                        assert.equal(await p.getByRole('textbox', { name: 'Document text', exact: true }).count(), 1, engine + ': the Text view has an accessible name without the private document name');
+                        assert.equal(await p.getByRole('textbox', { name: 'Text of Document.docs.md', exact: true }).count(), 0);
+                        await p.getByRole('button', { name: 'Visual', exact: true }).click();
+                        await p.locator('#document .ProseMirror[aria-busy="false"]').waitFor();
                         await p.locator('#document .ProseMirror p').last().click(); await p.keyboard.type('saved');
                         assert.ok((await act('save')).ok);
                         assert.equal(await p.locator('#document [data-role="message"]').textContent(), 'Saved this document.');
