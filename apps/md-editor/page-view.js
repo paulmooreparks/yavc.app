@@ -1130,6 +1130,14 @@ var schemaCache = null;
     }
     function selectionText() { return view ? view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' ') : ''; }
 
+    /* The drawing of the selected node when that node has a form to change it, a picture, a drawn block or an inline shortcode such as a status
+       label, or null (openSelected, and the context menu's Change It through the page's API). */
+    function selectedForm(v) {
+      v = v || view;
+      if (!v || !(v.state.selection instanceof PM.NodeSelection)) return null;
+      var drawn = v.nodeDOM(v.state.selection.from);
+      return drawn && typeof drawn.pmOpenForm === 'function' ? drawn : null;
+    }
     /* The draft's suggestions, as the Editor has them: its text, and each
        placed suggestion with where it sits in that text. */
     function suggest(text, list) {
@@ -1213,6 +1221,15 @@ var schemaCache = null;
           if ($c.node(depth).type === n.list_item) { task = $c.node(depth).attrs.checked !== null; break; }
         }
         return PM.splitListItem(n.list_item, task ? { checked: false } : undefined)(state, d);
+      }
+      /* Enter on a selected picture, drawn block or inline shortcode, such as a status label, opens its form, as a press on it does, so it can be
+         changed without a pointer (docs/review.md, "A picture or label can be changed from the keyboard"). */
+      function openSelected(state, d, v) {
+        if (!(state.selection instanceof PM.NodeSelection)) return false;
+        var drawn = v && selectedForm(v);
+        if (!drawn) return false;
+        if (d) drawn.pmOpenForm();
+        return true;
       }
       /* Three or more of - * or _ alone in a paragraph, with Enter pressed at their end, are a thematic break, as Markdown writes one. The
          rule is made as the engine reads that source, so it is the block a file with it would have, and it is put in only if the
@@ -1308,7 +1325,7 @@ var schemaCache = null;
         PM.keymap({
           'Tab': PM.chainCommands(PM.goToNextCell(1), addRowAtEnd, sink),
           'Shift-Tab': PM.chainCommands(PM.goToNextCell(-1), lift),
-          'Enter': PM.chainCommands(ruleFromText, exitBox, leaveEmptyItem, splitItem),
+          'Enter': PM.chainCommands(openSelected, ruleFromText, exitBox, leaveEmptyItem, splitItem),
           'Backspace': leaveEmptyItem,
           'Shift-Enter': lineBreak,
           'Mod-z': PM.undo, 'Mod-y': PM.redo, 'Mod-Shift-z': PM.redo,
@@ -1813,6 +1830,12 @@ var schemaCache = null;
       dom.addEventListener('mousedown', function (e) {
         if (box || e.button !== 0 || e.target.closest('summary') || e.target.closest('a[href]') && e.ctrlKey) return;
         e.preventDefault();
+        dom.pmOpenForm();
+      });
+      /* Opens the block's form, or its Markdown: from a press, from Enter on the block when it is selected, or from the context menu's Change It
+         (selectedForm; docs/review.md, "A picture or label can be changed from the keyboard"). */
+      dom.pmOpenForm = function () {
+        if (box) return;
         /* The host may take the block as a form, a picture's say; its
            answer is the new source, '' to take the block out, or null. */
         var original = shownNode, generation = loading;
@@ -1830,7 +1853,7 @@ var schemaCache = null;
           take(value);
           v.focus();
         }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
-      });
+      };
       draw(node);
       // Inserting a code block opens its Markdown at once, the code selected.
       dom.pmEdit = function () {
@@ -1977,6 +2000,10 @@ var schemaCache = null;
       dom.addEventListener('mousedown', function (e) {
         if (e.button !== 0) return;
         e.preventDefault();
+        dom.pmOpenForm();
+      });
+      /* Opens the shortcode's form: from a press, from Enter when it is selected, or from the context menu's Change It (selectedForm). */
+      dom.pmOpenForm = function () {
         var original = current, generation = loading;
         function activeAtom() { var at = getPos(); return on && view === v && loading === generation && typeof at === 'number' && v.state.doc.nodeAt(at) && v.state.doc.nodeAt(at).eq(original); }
         Promise.resolve(sync()).then(function () {
@@ -1994,7 +2021,7 @@ var schemaCache = null;
             v.focus();
           });
         }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
-      });
+      };
       return {
         dom: dom,
         update: function (nd) { if (nd.type !== node.type) return false; if (nd.attrs.html !== current.attrs.html || nd.attrs.src !== current.attrs.src) draw(nd); current = nd; return true; },
@@ -2698,6 +2725,9 @@ var schemaCache = null;
       // Preserve a failed rich draft for selection/copy after its host revokes editing.
       freeze: function () { frozen = true; if (view) view.setProps({ editable: function () { return false; } }); },
       active: function () { return on && !!view; },
+      /* Whether the selection is a picture, drawn block or inline shortcode with a form, and opening that form, for a host's context menu. */
+      canChangeSelected: function () { return on && !frozen && !!selectedForm(); },
+      changeSelected: function () { var drawn = on && !frozen && selectedForm(); if (drawn) drawn.pmOpenForm(); return !!drawn; },
       insertionTarget: function () {
         if (!view || !on || sourceStale || frozen) return function () { return false; };
         var target=view,doc=view.state.doc,selection=view.state.selection,ticket=loading;

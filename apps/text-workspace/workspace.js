@@ -581,6 +581,9 @@
                 /* A diagram drawn from a file opens in the application that edits it. */
                 var drawn = t.closest('[data-diagram-src]');
                 if (drawn && root.contains(drawn) && canOpenDiagram()) { var drawnFile = drawn.getAttribute('data-diagram-src'); e.detail.mark(drawn); rows = [{ label: 'Edit Diagram', glyph: 'new-window', run: function () { openDiagram(drawnFile); } }, '-'].concat(rows); }
+                /* A selected picture, drawn block or inline shortcode, such as a status label, is changed with its form, which a press opens; this is
+                   the way to it from Shift+F10 or the menu key (docs/review.md, "A picture or label can be changed from the keyboard"). */
+                else if (editingPane === 'visual' && pageActive() && visual.api.canChangeSelected && visual.api.canChangeSelected()) { rows = [{ label: 'Change It…', glyph: 'pencil', run: function () { visual.api.changeSelected(); } }, '-'].concat(rows); }
                 if (formatOffered) { rows = rows.concat(window.yavcMdEditor ? window.yavcMdEditor.MENU.format : []); }
                 /* The host's commands that asked to be offered here; one
                    that is not there for this document leaves no row. */
