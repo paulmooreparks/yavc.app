@@ -1120,6 +1120,28 @@ var schemaCache = null;
       var s = found.spans[i];
       view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, s.from, s.to)).scrollIntoView().setMeta(findKey, true));
     }
+    /* Select the requested occurrence in the document model and scroll it into
+       view without opening Find or changing its highlight state. */
+    function reveal(matcher, occurrence) {
+      if (!view || !matcher) return { matches: 0, occurrence: -1 };
+      var spans = [];
+      blockTexts(view.state.doc).forEach(function (b) {
+        (matcher(b.text) || []).forEach(function (m) {
+          if (m.to > m.from) spans.push({ from: b.map[m.from], to: b.map[m.to - 1] + 1 });
+        });
+      });
+      if (occurrence < 0 || occurrence >= spans.length) return { matches: spans.length, occurrence: -1 };
+      var s = spans[occurrence];
+      view.dom.focus({ preventScroll: true });
+      view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, s.from, s.to)).scrollIntoView().setMeta('addToHistory', false));
+      if (o.scroll.scrollHeight <= o.scroll.clientHeight) {
+        try {
+          var at = view.domAtPos(s.from), node = at && at.node ? (at.node.nodeType === 1 ? at.node : at.node.parentElement) : null;
+          if (node) node.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch (err) { }
+      }
+      return { matches: spans.length, occurrence: occurrence };
+    }
     function matchText(i) { return found.spans[i] ? found.spans[i].text : ''; }
     function replaceMatch(i, text) {
       if (!view || !found.spans[i]) return;
@@ -2819,7 +2841,7 @@ var schemaCache = null;
       repaginate: function () { if (view) { view.dispatch(view.state.tr.setMeta('addToHistory', false)); } },
       element: function () { return view ? view.dom : null; },
       // The Editor's find bar, on the page.
-      find: find, goToMatch: goToMatch, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
+      find: find, goToMatch: goToMatch, reveal: reveal, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
       run: run, directionState: directionState,
       insertMarkdown: insertMarkdown,
       insertInline: insertInline,

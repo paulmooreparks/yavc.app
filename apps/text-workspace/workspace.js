@@ -2297,6 +2297,16 @@
         /* Find in whichever the reader is working in: the page in Visual, or
            in Split while the text does not have the keyboard; else the text. */
         /* Find in a read-only instance: the drawn document is searched as text and each match is selected in turn, so the page itself is not changed and there is no Replace. */
+        function readMatches(words) {
+            var q = String(words || '').toLowerCase(), hits = [];
+            if (!q) { return hits; }
+            var nodes = [], text = '', walker = document.createTreeWalker(el.page, NodeFilter.SHOW_TEXT), node;
+            while ((node = walker.nextNode())) { if (node.parentElement && node.parentElement.closest('.doc-page-gap,script,style')) { continue; } nodes.push({ node: node, start: text.length }); text += node.data; }
+            var lower = text.toLowerCase(), from = 0, i;
+            while ((i = lower.indexOf(q, from)) >= 0 && hits.length < 5000) { hits.push([i, i + q.length]); from = i + q.length; }
+            function place(offset, end) { var k = nodes.length - 1; while (k > 0 && nodes[k].start > offset - (end ? 1 : 0)) { k--; } return k < 0 ? null : [nodes[k].node, offset - nodes[k].start]; }
+            return hits.map(function (h) { var a = place(h[0], false), b = place(h[1], true); if (!a || !b) { return null; } var r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); return r; }).filter(Boolean);
+        }
         var readFindBar = null, readFindApi = null;
         function openReadFind() {
             if (!readFindBar) {
@@ -2307,14 +2317,8 @@
                 el.findPlace.appendChild(readFindBar);
                 var input = readFindBar.querySelector('input'), count = readFindBar.querySelector('[data-role="read-find-count"]'), at = -1, hits = [];
                 function collect() {
-                    var q = input.value.toLowerCase(); hits = []; at = -1;
-                    if (!q) { count.textContent = ''; return; }
-                    var nodes = [], text = '', walker = document.createTreeWalker(el.page, NodeFilter.SHOW_TEXT), node;
-                    while ((node = walker.nextNode())) { if (node.parentElement && node.parentElement.closest('.doc-page-gap,script,style')) { continue; } nodes.push({ node: node, start: text.length }); text += node.data; }
-                    var lower = text.toLowerCase(), from = 0, i;
-                    while ((i = lower.indexOf(q, from)) >= 0 && hits.length < 5000) { hits.push([i, i + q.length]); from = i + q.length; }
-                    function place(offset, end) { var k = nodes.length - 1; while (k > 0 && nodes[k].start > offset - (end ? 1 : 0)) { k--; } return k < 0 ? null : [nodes[k].node, offset - nodes[k].start]; }
-                    hits = hits.map(function (h) { var a = place(h[0], false), b = place(h[1], true); if (!a || !b) { return null; } var r = document.createRange(); r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); return r; }).filter(Boolean);
+                    hits = readMatches(input.value); at = -1;
+                    if (!input.value) { count.textContent = ''; return; }
                     count.textContent = hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') : 'No matches';
                 }
                 function go(step) {
@@ -3722,6 +3726,45 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 return { output: { modified: t.modified } };
             };
             liveActions['position@1'] = async function () { docNo(); return { output: { position: positionNow(), placeUsed: placeUsed } }; };
+            liveActions['reveal@1'] = async function (input) {
+                docNo();
+                var words = String(input && input.text || '');
+                if (!words) { throw new Error('text is the words to reveal'); }
+                var occurrence = input && input.occurrence !== undefined ? input.occurrence : 0;
+                if (typeof occurrence !== 'number' || !Number.isInteger(occurrence) || occurrence < 0) {
+                    throw new Error('occurrence must be a whole number from 0');
+                }
+                var found;
+                if (readMode || readsAsPreview()) {
+                    var hits = readMatches(words);
+                    if (occurrence >= hits.length) {
+                        throw new Error(hits.length ? 'There is no occurrence ' + occurrence + ' of "' + words + '" (found ' + hits.length + ').' : 'There is no match for "' + words + '".');
+                    }
+                    var range = hits[occurrence];
+                    var target = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+                    if (target) { target.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+                    el.scroll.focus({ preventScroll: true });
+                    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+                    found = { occurrence: occurrence, matches: hits.length };
+                } else if (formatsThePage() && pageActive()) {
+                    var res = visual.api.reveal(matcherOf(new CM.SearchQuery({ search: words })), occurrence);
+                    if (res.occurrence < 0) {
+                        throw new Error(res.matches ? 'There is no occurrence ' + occurrence + ' of "' + words + '" (found ' + res.matches + ').' : 'There is no match for "' + words + '".');
+                    }
+                    found = { occurrence: res.occurrence, matches: res.matches };
+                } else {
+                    var query = new CM.SearchQuery({ search: words }), cursor = query.getCursor(view.state), matches = [];
+                    while (!cursor.next().done && matches.length < 100000) { matches.push({ from: cursor.value.from, to: cursor.value.to }); }
+                    if (occurrence >= matches.length) {
+                        throw new Error(matches.length ? 'There is no occurrence ' + occurrence + ' of "' + words + '" (found ' + matches.length + ').' : 'There is no match for "' + words + '".');
+                    }
+                    var hit = matches[occurrence];
+                    view.dispatch({ selection: { anchor: hit.from, head: hit.to }, effects: CM.EditorView.scrollIntoView(hit.from, { y: 'center' }) });
+                    view.focus();
+                    found = { occurrence: occurrence, matches: matches.length };
+                }
+                return { output: found };
+            };
             /* Resolves when the workspace has no work put off (docs/settled-signal.md). It changes nothing, so a read-only instance has it too. */
             liveActions['settled@1'] = async function () { await settled(); return { output: {} }; };
             liveActions['print@1'] = async function () { docNo(); await printDocument(); if (printProblem) { throw new Error(printProblem); } return { output: {} }; };

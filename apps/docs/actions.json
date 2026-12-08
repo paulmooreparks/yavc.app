@@ -1297,6 +1297,52 @@
       "replay": "pure"
     },
     {
+      "ref": "yavc.docs/reveal@1",
+      "title": "Reveal Words",
+      "description": "Select an occurrence of the words in the document and scroll it into view, without opening Find or changing text. It searches the document model so off-screen text is found, and works in page views, Text view and read-only instances. A host with several instances calls it per instance through the yavc-docs-action event on that Docs root.",
+      "live": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The words to reveal, as they are; capital letters do not matter."
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Zero-based index of the match to reveal; defaults to 0."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "occurrence",
+          "matches"
+        ],
+        "properties": {
+          "occurrence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matches": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "capabilities": [],
+      "changes": "none",
+      "replay": "pure"
+    },
+    {
       "ref": "yavc.docs/header-footer@1",
       "title": "Set Header and Footer",
       "description": "Change the current document settings as one undoable source edit.",
