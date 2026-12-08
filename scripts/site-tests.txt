@@ -35,6 +35,7 @@ test-editor-export.cjs
 test-editor-review-fixes.cjs
 test-editor-indent-unit.cjs
 test-docs-export-properties.cjs
+test-docs-tab-view-switch.cjs
 test-docs-export-collapsible.cjs
 test-editor-panes.cjs
 test-editor-session.cjs
