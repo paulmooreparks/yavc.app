@@ -2417,12 +2417,12 @@
             var items = INSERTS.map(function (i) { return { id: i.id, label: i.label, run: function () { insertBlock(i); } }; });
             items.push('-');
             SHORTCODES.forEach(function (i) { items.push({ id: i.id, label: i.label, run: function () { insertBlock(i); } }); });
-            if (custom.length) { items.push('-'); custom.forEach(function (s) { items.push({ id: 'insert-custom-' + s.name, label: s.name, run: function () { insertCustom(s.name); } }); }); }
+            if (custom.length) { items.push('-'); custom.forEach(function (s) { items.push({ id: 'insert-custom-' + s.name, label: s.name, run: function () { insertCustom(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } }); }); }
             if (shortcodes && (F && F.mounted || hostEntries)) {
                 var extra=shortcodes.filter(function (s) { return !s.builtin && !s.managed && s.name !== 'column'; }).sort(function (a, b) {
                     return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
                 });if(extra.length)items.push('-');extra.forEach(function (s) {
-                    items.push({ id: 'insert-' + s.name, label: s.title, run: function () { insertShortcode(s.name); } });
+                    items.push({ id: 'insert-' + s.name, label: s.title, run: function () { insertShortcode(s.name).catch(window.yavcMdEditor.refusalNotice(say)); } });
                 });
             }
             insertCache={inserts:INSERTS,authored:SHORTCODES,catalog:shortcodes,names:names,mounted:mounted,items:items};
