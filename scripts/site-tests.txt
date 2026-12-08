@@ -34,6 +34,7 @@ test-context-edit.cjs
 test-editor-export.cjs
 test-editor-review-fixes.cjs
 test-editor-indent-unit.cjs
+test-editor-tab-focus-hint.cjs
 test-docs-export-properties.cjs
 test-docs-tab-view-switch.cjs
 test-docs-export-collapsible.cjs
