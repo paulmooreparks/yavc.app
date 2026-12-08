@@ -724,6 +724,7 @@
         function staleReason(t) {
             var name = shownName(t, false), subject = name || 'This document';
             var keep = fileCommandsOff ? '' : ' Use Save As to keep your text under another name.';
+            if (t.conflict === 'missing-location') return 'The file may have been renamed, moved or deleted. Nothing was saved. Your edits are still open.' + (resources.canSaveAs() ? keep : '');
             if (t.conflict === 'unavailable') return subject + ' could not be read, so Save is unavailable until it can be.' + keep;
             if (t.conflict === 'unknown') return (name ? 'This draft of ' + name : 'This document') + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
             return subject + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
@@ -904,7 +905,13 @@
             t.saveQueue = pending.catch(function () { });
             try { return await pending; }
             catch (err) {
-                if (!destroyed && tabs.indexOf(t) >= 0) { t.saveFailed = true; t.modified = true; if (current() === t) { say(err.message, true); } }
+                if (!destroyed && tabs.indexOf(t) >= 0) {
+                    t.saveFailed = true; t.modified = true;
+                    if (err.code === 'resource-location-missing') {
+                        t.conflict = 'missing-location';
+                        if (current() === t) tabWarning(t);
+                    } else if (current() === t) say(err.message, true);
+                }
                 if (strict) { throw err; }
                 return false;
             } finally {
