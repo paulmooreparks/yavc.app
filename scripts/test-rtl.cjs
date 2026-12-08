@@ -1,7 +1,7 @@
 // Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0
 // Right-to-left text in Docs (DESIGN.md, decision 155): each paragraph, heading, list item, quotation and table cell, and each line of
 // the Text view, takes its direction from its own first strong character, in the page view, the preview, the Text view, print and a
-// Word export. An English block beside a Hebrew one stays left to right. Needs a server on YAVC_CHROME_TEST_PORT.
+// Word export. An English block beside a Hebrew one stays left to right. The test also exercises keyboard typing in both editing views. Needs a server on YAVC_CHROME_TEST_PORT.
 const assert=require('node:assert/strict'),pw=require('playwright'),zlib=require('node:zlib');
 const port=process.env.YAVC_CHROME_TEST_PORT||'8460';
 const call=(p,name,input={})=>p.evaluate(({name,input})=>pudlActions.run('yavc.docs/'+name+'@1',input,{grant:'all'}),{name,input});
@@ -94,6 +94,32 @@ function documentXML(buffer){
   assert.equal((await call(p,'document')).text,source.replace('- item two','- item two {dir="rtl"}'));
   assert.equal(await item.evaluate(el=>getComputedStyle(el).direction),'rtl');
   await call(p,'view',{mode:'preview'});assert.equal(await p.locator('.doc-block li').filter({hasText:'item two'}).getAttribute('dir'),'rtl');
-  assert.deepEqual(errors,[]);console.log(engine+': each block and line takes its own direction in the page, the preview, the text, print and the Word file');
+  // Type both scripts through the keyboard in each editor. Replacing an ASCII paragraph also exercises the change to automatic RTL.
+  const typingBase='# Typing\n\nEnglish stays.\n\nType here.\n';
+  for(const mode of ['document','text'])for(const phrase of ['שלום, עולם.','مرحبا، العالم.']){
+   phase='keyboard typing '+mode+' '+phrase;
+   await call(p,'view',{mode:'text'});await call(p,'set-text',{text:typingBase});await call(p,'save');await call(p,'view',{mode});
+   const selector=mode==='text'?'.cm-line':'.ProseMirror p';
+   const placeholder=p.locator(selector).filter({hasText:/^Type here\.$/});await placeholder.click();
+   await p.keyboard.press('Home');await p.keyboard.press('Shift+End');
+   assert.equal(await p.evaluate(()=>getSelection().toString()),'Type here.','the placeholder is selected by the keyboard');
+   await p.keyboard.type(phrase);
+   const line=p.locator(selector).filter({hasText:phrase});await line.waitFor();
+   const measured=await line.evaluate(el=>{
+    const text=el.textContent,selection=getSelection(),prefix=document.createRange();prefix.selectNodeContents(el);prefix.setEnd(selection.anchorNode,selection.anchorOffset);
+    const whole=document.createRange();whole.selectNodeContents(el);const box=el.getBoundingClientRect(),words=whole.getBoundingClientRect();
+    function charRect(at){const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);while(walker.nextNode()){const node=walker.currentNode;if(at<node.length){const r=document.createRange();r.setStart(node,at);r.setEnd(node,at+1);return r.getBoundingClientRect();}at-=node.length;}throw new Error('Text position outside the line');}
+    const period=charRect(text.length-1),previous=charRect(text.length-2);
+    return {text,caret:prefix.toString().length,collapsed:selection.isCollapsed,inside:el.contains(selection.anchorNode),left:words.left-box.left,right:box.right-words.right,periodLeft:period.right<=previous.left+2};
+   });
+   assert.equal(measured.text,phrase);assert.equal(measured.caret,phrase.length,'the caret follows the last typed character');assert.ok(measured.collapsed&&measured.inside);
+   assert.ok(measured.right<12&&measured.left>40&&measured.periodLeft,'typed RTL text is right aligned with its final punctuation on the left: '+JSON.stringify(measured));
+   const expected=typingBase.replace('Type here.',phrase);
+   assert.equal((await call(p,'document')).text,expected,'typing preserves the logical text and surrounding paragraphs');
+   await call(p,'save');const saved=await call(p,'document');assert.equal(saved.text,expected);assert.equal(saved.modified,false);
+   assert.equal(await p.evaluate(async resource=>(await pcSiteFs.contentResources.read({resource})).text,saved.path),expected,'the saved file has the typed text');
+   await p.keyboard.press('ControlOrMeta+z');const undone=await call(p,'document');assert.equal(undone.text,typingBase,'Undo restores the text selected before typing');assert.equal(undone.modified,true);
+  }
+  assert.deepEqual(errors,[]);console.log(engine+': each block and line takes its own direction, and Hebrew and Arabic keyboard typing, punctuation, caret, save and Undo work in both editing views');
  }catch(err){console.error(engine,phase,errors);throw err;}finally{await b.close();}
 }})().catch(err=>{console.error(err);process.exitCode=1;});
