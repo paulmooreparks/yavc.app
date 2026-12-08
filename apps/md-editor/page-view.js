@@ -1495,7 +1495,7 @@ var schemaCache = null;
         var q = query(v.state);
         close();
         if (q) v.dispatch(v.state.tr.delete(q.from, q.to));
-        if (typeof item.run === 'function') { Promise.resolve(item.run()).catch(function(err){if(o.say)o.say(String(err&&err.message||err),true);}); return; }
+        if (typeof item.run === 'function') { var ran;try{ran=item.run();}catch(thrown){ran=Promise.reject(thrown);}Promise.resolve(ran).catch(function(err){if(o.say)o.say(String(err&&err.message||err),err&&err.refusal?'warn':true);}); return; }
         if (item.markdown && !insertOf(item.id)) { insertMarkdown(item.markdown); return; }
         run(item.id);
       }
@@ -1802,7 +1802,7 @@ var schemaCache = null;
           if (value === '') { v.dispatch(v.state.tr.delete(pos, pos + shownNode.nodeSize)); v.focus(); return; }
           take(value);
           v.focus();
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
       });
       draw(node);
       // Inserting a code block opens its Markdown at once, the code selected.
@@ -1862,10 +1862,10 @@ var schemaCache = null;
             doc.descendants(function(node,pos){if(node.isText&&mark.isInSet(node.marks))ranges.push({from:pos,to:pos+node.nodeSize});});
             var at=view.posAtDOM(drawn.contentDOM,0),range=ranges.find(function(r){return r.from<=at&&r.to>=at;});if(!range)return;
             var start=range.from,end=range.to;for(var i=ranges.indexOf(range)-1;i>=0&&ranges[i].to===start;i--)start=ranges[i].from;for(var j=ranges.indexOf(range)+1;j<ranges.length&&ranges[j].from===end;j++)end=ranges[j].to;
-            Promise.resolve(o.editHostSpan(mark.attrs.name,mark.attrs.open)).then(function(next){
+            Promise.resolve().then(function(){return o.editHostSpan(mark.attrs.name,mark.attrs.open);}).then(function(next){
               if(next==null||!on||view!==target||view.state.doc!==doc||loading!==ticket||sourceStale||frozen)return;
               var tr=view.state.tr.removeMark(start,end,mark);if(next)tr.addMark(start,end,mark.type.create({name:mark.attrs.name,open:next}));view.dispatch(tr);
-            }).catch(function(err){if(o.say)o.say(String(err&&err.message||err),true);});
+            }).catch(function(err){if(o.say)o.say(String(err&&err.message||err),err&&err.refusal?'warn':true);});
           });
         }
         return drawn;
@@ -1966,7 +1966,7 @@ var schemaCache = null;
             v.dispatch(v.state.tr.setNodeMarkup(at, null, { src: value, html: r && r.html || '' }));
             v.focus();
           });
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
       });
       return {
         dom: dom,
@@ -2034,7 +2034,7 @@ var schemaCache = null;
             v.dispatch(v.state.tr.replaceWith(here, here + latest.nodeSize, json.map(function (item) { return v.state.schema.nodeFromJSON(item); })).scrollIntoView());
             v.focus();
           });
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
         return;
       }
       if (action === 'args') {

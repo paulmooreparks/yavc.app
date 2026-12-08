@@ -22,6 +22,7 @@ test-diagram-press-redraw.cjs
 test-diagram-references.cjs
 test-diagram-resources.cjs
 test-dialog-overhaul.cjs
+test-form-refusal-notice.cjs
 test-document-grouping.cjs
 test-document-review.cjs
 test-page-selection-now.cjs
