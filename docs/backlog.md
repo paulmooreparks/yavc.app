@@ -130,12 +130,6 @@ The three-browser run on main at 88794b5 ([run 46383849922](https://github.com/p
 
 The defect was in the test, which raced a fixed time. It now reads the counter after the page settles and fails if the edit was never counted, with the same evidence in its message. A true cycle still fails: settling needs 120 frames in a row with one arrangement, so a layout that keeps changing does not settle within 60 s, and a cycle that the guard stops fails on the guard's mark after the edit.
 
-## Layout passes per edit on large documents in WebKit (2026-11-30, open)
-
-In the run above, one 16-character edit at the start of a 342-page document took the pass counter from 3 to 15 in WebKit, and those passes kept the page busy for more than 8 s. That is not a cycle, since the page settled, but it may be a cost a person feels while typing in a long document. Measure layout passes and time per edit on the large documents of `test-document-layout-cycle.cjs` in each browser, and decide whether passes for consecutive keystrokes should be merged. The Software Director asked for this item and said it is not for the release of 30 November.
-
-The eight WebKit passes reviewed on 2026-12-08 do not show how many layout passes one edit needs, so the measurement item remains open.
-
 ## Firefox site job: a page that never fires its load event (2026-11-30, closed after a stress run)
 
 The Firefox site job failed in each of the last three three-browser runs on main, and each failure is a `page.goto` that timed out after 30 s waiting for the page's load event. Table 2 lists them. Because two different tests fail with the same timeout, the cause is more likely in the job, the runner's Firefox or the way the server answers Firefox than in either test. The Firefox site job does not gate a release, so no release waited for it.

@@ -32,7 +32,7 @@ The work counted today is listed in Table 1.
 |---|---|---|
 | The page's text is written to the Markdown after a pause in typing | `page-view.js`, `schedule` and `sync` | 300 ms and the conversion |
 | The page is read again after the Markdown changes | `page-view.js`, `textChanged` and `load` | 150 ms and the load |
-| The Document view lays out until its layout stops changing | `pages.js`, the plugin's `schedule` | One frame for each pass |
+| The Document view lays out until its layout stops changing | `pages.js`, the plugin's `edited` and `schedule` | 300 ms after the last edit, then one frame for each pass |
 | The page scrolls to the selection a second time | `page-view.js`, `scrollToSelection` | 300 ms |
 | Split shows a selection in the other pane | `workspace.js`, `mirrorToPage` and `mirrorToText` | 120 ms and the mapping |
 | Split ignores the page's own report of a selection it has just set | `workspace.js`, `mirrorToPage` | 500 ms |
