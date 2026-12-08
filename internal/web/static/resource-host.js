@@ -7,6 +7,8 @@
         function destination(resource) {
             if (typeof resource !== 'string') throw new Error('A resource identity is required.');
             var split = F.splitPath(resource), parent = F.resolve(null, split.dir);
+            /* A folder that is not there is said to be not there, and not mistaken for one outside the home directory. */
+            if (!parent && /^~(\/|$)/.test(split.dir)) throw new Error('The folder ' + split.dir.replace(/\/$/, '') + ' does not exist. Make it first, or save somewhere else.');
             if (!guest(parent) || !parent.children || !F.validName(split.base)) throw new Error('Choose a destination in your guest home directory.');
             return F.displayPath(parent).replace(/\/$/, '') + '/' + split.base;
         }

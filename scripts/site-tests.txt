@@ -32,6 +32,7 @@ test-document-typing-stability.cjs
 test-editing-commands.cjs
 test-context-edit.cjs
 test-editor-export.cjs
+test-editor-review-fixes.cjs
 test-docs-export-properties.cjs
 test-docs-export-collapsible.cjs
 test-editor-panes.cjs

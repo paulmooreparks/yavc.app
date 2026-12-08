@@ -13,6 +13,9 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 ## Other applets
 
+- **The Editor's Go to Line is CodeMirror's stock panel, not a PUDL control.** Edit, Go to Line opens `cm-goto-line`: a monospace "Go to line:" label, a lowercase "go" button and a bare "×" labelled "close", in the browser's own styles. The Find bar beside it is the Editor's own PUDL panel (`ed-find`). This is a PUDL gap and needs a mockup before any change. Found in Games Development's Editor review on 2026-12-08.
+- **Feature request: the Editor's indent unit does not follow the file.** In a JavaScript file indented with four spaces, Tab and Shift+Tab move a line by two, the Editor's fixed unit. Detecting the unit from the file, or offering it as a setting, would keep a file's own style. Found in the same review.
+
 
 ## Slides
 

@@ -20,7 +20,8 @@
      yavcDialog.confirm(title, text, opts)               -> true or false
          opts: { okLabel, danger }
      yavcDialog.askSave(name, opts)                      -> 'save', 'discard' or null
-         opts: { many }: the question for several documents at once
+         opts: { many, signal }: many asks for several documents at once; an
+         aborted signal closes the question as Cancel
 
    Each dialog is made for its question and removed after it, labels its
    title and its field, puts focus on the field or on the safe button, and
@@ -196,7 +197,8 @@
         return open({
             title: opts.many ? 'Save changes before closing?' : 'Save changes to ' + name + '?',
             body: '<p>' + esc(opts.many ? 'Some documents have changes that are not saved. They will be lost if you don\'t save them.' : 'Your changes will be lost if you don\'t save them.') + '</p>',
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'discard', label: 'Don\'t Save', danger: true, submit: false }, { id: 'save', label: opts.many ? 'Save All' : 'Save', primary: true }]
+            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'discard', label: 'Don\'t Save', danger: true, submit: false }, { id: 'save', label: opts.many ? 'Save All' : 'Save', primary: true }],
+            signal: opts.signal
         }).then(function (r) { return r.value === 'save' || r.value === 'discard' ? r.value : null; });
     }
 

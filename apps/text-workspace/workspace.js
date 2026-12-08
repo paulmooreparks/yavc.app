@@ -796,13 +796,16 @@
             await addTab({ path: null, name: 'untitled-' + untitled, lang: 'text', readOnly: false }, '');
         }
 
-        async function closeTab(i) {
+        /* signal, when given, is an action's: when it is aborted, as when the action runs out of time, the question is answered Cancel, so the
+           document stays open and no answer can close it after the action has said it failed. */
+        async function closeTab(i, signal) {
             var t = tabs[i];
             if (!t) { return; }
             if (dirtyTab(t)) {
                 if (active !== i) { await activate(i); }
-                var choice = await window.yavcDialog.askSave(t.name);
-                if (choice == null) { return; }
+                if (signal && signal.aborted) { return; }
+                var choice = await window.yavcDialog.askSave(t.name, { signal: signal });
+                if (choice == null || signal && signal.aborted) { return; }
                 if (choice === 'save' && (!(await save()) || dirtyTab(t))) { return; }
             }
             /* The editor's text belongs to the tab in front. Closing another
@@ -3495,6 +3498,8 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                    or the person's next Save would overwrite it unasked
                    (security review, 2026-11-03). */
                 if (input.path && F && F.resolve(F.home(), String(input.path))) { throw new Error('there is already a file at ' + input.path + '; open it, or give the new document another name'); }
+                /* A document whose folder is not there could never be saved, so it is refused now and not at its first Save. */
+                if (input.path && F) { var folder = F.splitPath(String(input.path)).dir, parent = F.resolve(F.home(), folder); if (!parent || !parent.children) { throw new Error('the folder ' + folder + ' does not exist; make it first, or give the new document a path in a folder that does'); } }
                 if (input.path) requireNative(input.path);
                 var routed = await routeDocument('new', input); if (routed) return routed.result;
                 if (input.path) { await newNamed(String(input.path)); } else { await newTab(); }
@@ -3532,7 +3537,10 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var i = docNo(input.index), text = docText(i), n = 0;
                 var flags = (input.all !== false ? 'g' : '') + (input.ignoreCase ? 'i' : '');
                 var re = new RegExp(input.regex ? input.find : String(input.find).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
-                var out = text.replace(re, function () { n++; return input.regex ? String(input.replace).replace(/\$(\d)/g, function (m, d) { return arguments.length > 3 ? (arguments[d] || '') : m; }) : input.replace; });
+                /* A regular expression's replacement is the browser's own, so $1, $& and $<name> mean what they mean in the find bar (replacementFor); plain
+                   text is put in as it is. The count is of the matches the replacement changes. */
+                n = re.global ? (text.match(re) || []).length : (re.test(text) ? 1 : 0);
+                var out = text.replace(re, input.regex ? String(input.replace) : function () { return input.replace; });
                 if (n) { await setDocText(i, out); }
                 return { output: { replaced: n } };
             },
@@ -3548,7 +3556,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 if (savedIndex < 0) { throw new Error('The document closed while its save was running.'); }
                 return { output: docView(savedIndex, false) };
             },
-            'close@1': async function (input) { var i = docNo(input.index); var before = tabs.length; await closeTab(i); return { output: { closed: tabs.length < before, open: tabs.length } }; },
+            'close@1': async function (input, context) { var i = docNo(input.index); var before = tabs.length; await closeTab(i, context && context.signal); return { output: { closed: tabs.length < before, open: tabs.length } }; },
             'view@1': async function (input) { docNo(); if(!supportsView(current(),input.mode))throw new Error(isDocs?'This view is unavailable in Docs.':'The Editor shows a document as its text. Open it with yavc.docs/open-file@1 to see it as a page.'); await setView(input.mode); return { output: { mode: viewMode } }; },
             'go-to@1': async function (input) {
                 docNo();
@@ -3596,7 +3604,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         if (fileCommandsOff) {
             ['new@1', 'new-template@1', 'open-file@1'].forEach(function (id) { if (liveActions[id]) { liveActions[id] = async function () { throw new Error('The host has taken the file commands away from this Docs.'); }; } });
         }
-        Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input) {await boot;if(destroyed || startupFailed || !view)throw new Error('This workspace is no longer available.');return handler(input);};});
+        Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input, context) {await boot;if(destroyed || startupFailed || !view)throw new Error('This workspace is no longer available.');return handler(input, context);};});
         if (documentWindows) unbindDocuments = documentWindows.bind(root, {
             application: app, resource: function () {return current() && current().path;},
             accept: async function (request) { receivingDocument = true; try {
