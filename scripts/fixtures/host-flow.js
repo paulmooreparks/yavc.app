@@ -19,6 +19,7 @@
         {name:'gkloose',title:'Loose List',kind:'block',example:'{{gkloose}}'},
         {name:'gknested',title:'Nested Table',kind:'block',example:'{{gknested}}'},
         {name:'gkcode',title:'Code in a Cell',kind:'block',example:'{{gkcode}}'},
+        {name:'gkordered',title:'Numbered List',kind:'block',example:'{{gkordered}}'},
         {name:'gknested2',title:'Two-Column Nested Table',kind:'block',example:'{{gknested2}}'},
         {name:'gkmerged',title:'Nested Table With Merged Cells',kind:'block',example:'{{gkmerged}}'},
         {name:'gknone',title:'Live',kind:'block',example:'{{gknone}}'},
@@ -34,6 +35,8 @@
         gkinclude:{html:include,flow:true},
         /* A flowing table with a row whose cell holds a list taller than a page (decision 183). */
         gklist:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><ul>'+Array.from({length:60},function(_,i){return '<li>Item'+(i+1)+' of the list is short.</li>';}).join('')+'</ul></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
+        /* The same row with a numbered list of 90 items, so that print cuts it into more than two pieces. */
+        gkordered:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><ol>'+Array.from({length:90},function(_,i){return '<li>Item'+(i+1)+' of the list is short.</li>';}).join('')+'</ol></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         gkloose:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><ul>'+Array.from({length:60},function(_,i){return '<li><p>Item'+(i+1)+' of the list is short.</p></li>';}).join('')+'</ul></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         gknested:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><table><tbody>'+Array.from({length:60},function(_,i){return '<tr><td>Item'+(i+1)+' of the nested table is short.</td></tr>';}).join('')+'</tbody></table></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         /* A nested table of two columns, whose right-hand cells take one, two or three lines, with a paragraph before and after it in the cell (decision 220). */

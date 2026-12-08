@@ -29,7 +29,7 @@ const loose = (page, mark, selector) => page.locator('.ed-print-frame').evaluate
             const browser = await pw[engine].launch({ headless: true }), p = await browser.newPage({ viewport: { width: 1400, height: 1000 } }), errors = []; p.setDefaultTimeout(30000);
             p.on('pageerror', e => errors.push(e.message));
             try {
-                for (const code of ['gklist', 'gkloose']) {
+                for (const [code, count] of [['gklist', 60], ['gkloose', 60], ['gkordered', 90]]) {
                     await p.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs&plain`); await p.locator('#document .ProseMirror').waitFor();
                     await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{' + code + '}}\n\nAfter the table.\n');
                     await p.evaluate(() => pudlActions.run('yavc.docs/view@1', { mode: 'document' }, { grant: 'all' }));
@@ -43,15 +43,21 @@ const loose = (page, mark, selector) => page.locator('.ed-print-frame').evaluate
                         const over = Array.from(root.querySelectorAll('li')).filter(l => !l.closest('.doc-page-gap') && /^Item\d+ /.test(l.textContent)).filter(l => { const r = l.getBoundingClientRect(); const at = (r.top - top) / zoom, end = (r.bottom - top) / zoom, sheets = Math.floor(at / (sheet + 24)); return end > sheets * (sheet + 24) + sheet + 1; }).length;
                         return { found, gaps: row ? row.querySelectorAll('.doc-page-gap').length : -1, over };
                     });
-                    assert.deepEqual(shape.found, Array.from({ length: 60 }, (_, i) => i + 1), engine + ': each list item is there once and in order');
+                    assert.deepEqual(shape.found, Array.from({ length: count }, (_, i) => i + 1), engine + ': each list item is there once and in order');
                     assert.ok(shape.gaps >= 1, engine + ': the row is cut inside (' + shape.gaps + ' gaps in it)');
                     assert.equal(shape.over, 0, engine + ': no item runs off its page (' + shape.over + ')');
                     // The same row in print: each item once, in order.
                     await p.evaluate(() => { window.printed = 0; const append = document.body.append.bind(document.body); document.body.append = (...nodes) => { append(...nodes); for (const n of nodes) { if (n.tagName === 'IFRAME') { n.contentWindow.print = () => { window.printed++; }; } } }; return pudlCommands.run('print-document', null, document.querySelector('#document')); });
                     await p.waitForFunction(() => window.printed === 1);
                     const printedItems = await p.locator('.ed-print-frame').evaluate(f => (f.contentDocument.body.textContent.match(/Item\d+ /g) || []).map(t => Number(/\d+/.exec(t)[0])));
-                    assert.deepEqual(printedItems, Array.from({ length: 60 }, (_, i) => i + 1), engine + ': print has each item once, in order');
-                    assert.deepEqual(await loose(p, 'Item', 'ul > li'), [], engine + ': every printed item is in a list');
+                    assert.deepEqual(printedItems, Array.from({ length: count }, (_, i) => i + 1), engine + ': print has each item once, in order');
+                    assert.deepEqual(await loose(p, 'Item', 'ul > li, ol > li'), [], engine + ': every printed item is in a list');
+                    // Each printed piece of a numbered list goes on from the number its first item has, and does not start again at 1.
+                    if (code === 'gkordered') {
+                        const pieces = await p.locator('.ed-print-frame').evaluate(f => Array.from(f.contentDocument.querySelectorAll('ol')).map(ol => { const item = Array.from(ol.children).find(li => li.tagName === 'LI' && /Item\d+ /.test(li.textContent)); return item ? [Number(/Item(\d+) /.exec(item.textContent)[1]), ol.start] : null; }).filter(Boolean));
+                        assert.ok(pieces.length >= 3, engine + ': the numbered list prints in three or more pieces (' + pieces.length + ')');
+                        assert.deepEqual(pieces.map(([first, start]) => start), pieces.map(([first]) => first), engine + ': each printed piece of the numbered list starts at its first item\'s number');
+                    }
                     assert.deepEqual(errors, []);
                     console.log(engine + ': a row with a ' + code + ' list in a cell is cut inside the row, each item once and in order');
                 }

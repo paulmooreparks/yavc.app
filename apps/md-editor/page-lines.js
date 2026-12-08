@@ -181,6 +181,13 @@
                        without that element, so the elements between the cell and the piece are put back around it, as for the flow above (decision 220). */
                     var content=selected.cloneContents(),holder=selected.commonAncestorContainer;if(holder.nodeType===Node.TEXT_NODE)holder=holder.parentElement;
                     while(holder&&holder!==cell&&cell.contains(holder)){var wrap=holder.cloneNode(false);wrap.removeAttribute('id');wrap.append(content);content=wrap;holder=holder.parentElement;}
+                    /* A piece that starts inside a numbered list goes on from the number of its first item, as a piece of the flow's own list does above. */
+                    if(start){
+                        var numbers=[],branch=start.anchor.nodeType===Node.TEXT_NODE?start.anchor.parentElement:start.anchor.childNodes[start.offset]||start.anchor;
+                        while(branch&&branch!==cell){if(branch.tagName==='LI'&&branch.parentElement&&branch.parentElement.tagName==='OL'){var siblings=Array.from(branch.parentElement.children).filter(function(item){return item.tagName==='LI'&&!item.classList.contains('doc-page-gap');});numbers.unshift((Number(branch.parentElement.getAttribute('start'))||1)+Math.max(0,siblings.indexOf(branch)));}branch=branch.parentElement;}
+                        var ordered=[],edge=content;while(edge){if(edge.nodeType===Node.ELEMENT_NODE&&edge.tagName==='OL')ordered.push(edge);edge=edge.firstChild;}
+                        numbers.forEach(function(number,depth){if(ordered[depth])ordered[depth].setAttribute('start',number);});
+                    }
                     copy.cells[column].replaceChildren(content);
                 });
             });
