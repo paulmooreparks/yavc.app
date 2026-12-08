@@ -46,9 +46,12 @@ async function download(page, format, name) {
                 const picture = await E.prepare(options('![Pixel](' + canvas.toDataURL() + ')\n'));
                 const lines = await E.prepare(options('Soft line\ncontinues.  \nHard break.'));
                 const spaces = await E.prepare(options('Before {{no-export}}secret{{/no-export}} after.'));
-                return { paragraph, root, malformed, remote, red: colored.blocks[0].runs[0].color, glyph, stale, reads, image: picture.blocks[0].kind, lines: lines.blocks[0].runs.map(r => r.text).join(''), spaces: spaces.blocks[0].runs.map(r => r.text).join('') };
+                // A table in a list item is a table of its own in Word and PDF, after the item's words, and not run into them (decision 221).
+                const itemTable = await E.prepare(options('- Item words.\n\n  | Head | More |\n  | --- | --- |\n  | One | Two |\n'));
+                return { paragraph, root, malformed, remote, red: colored.blocks[0].runs[0].color, glyph, stale, reads, image: picture.blocks[0].kind, lines: lines.blocks[0].runs.map(r => r.text).join(''), spaces: spaces.blocks[0].runs.map(r => r.text).join(''),
+                    itemTable: itemTable.blocks[0].items[0].map(b => b.kind === 'table' ? 'table:' + b.rows.map(row => row.map(cell => cell.runs.map(r => r.text).join('')).join('|')).join('/') : b.kind + ':' + (b.runs || []).map(r => r.text).join('').trim()) };
             });
-            assert.deepEqual(checks, { paragraph: true, root: true, malformed: true, remote: true, red: 'ff0000', glyph: true, stale: true, reads: 0, image: 'image', lines: 'Soft line continues.\nHard break.', spaces: 'Before after.' });
+            assert.deepEqual(checks, { paragraph: true, root: true, malformed: true, remote: true, red: 'ff0000', glyph: true, stale: true, reads: 0, image: 'image', lines: 'Soft line continues.\nHard break.', spaces: 'Before after.', itemTable: ['paragraph:Item words.', 'table:Head|More/One|Two'] });
             fs.writeFileSync(path.join(evidence, engine + '-paths.json'), JSON.stringify(paths));
             await page.screenshot({ path: path.join(evidence, engine + '-editor.png') });
             console.log(engine + ': DOCX/PDF downloads, action artifact, source retention, exclusion isolation, layout/font refusals, color and image conversion passed');
