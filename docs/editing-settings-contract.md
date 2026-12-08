@@ -38,6 +38,14 @@ A host that wants to decide when a document is printed sets `fileCommands` to `f
 
 Two limits come from the browser, and Docs cannot remove them. No browser tells a page whether the person then printed, saved a PDF or cancelled, so a resolved `print@1` means the dialog was opened and nothing more. The browser's own print command, such as Ctrl+P, prints the host's page and not Docs' document; it never reaches Docs, so a host that wants to control it does so on its own page.
 
+## What a save from the page keeps
+
+Saving from Visual or Document view writes back every block the person did not edit exactly as it was read, byte for byte. That covers the front matter, line endings (including CRLF and a missing final newline), the two trailing spaces of a hard break, soft line breaks, nested bulleted and numbered lists, check-box lists, and every character as it was stored, so a letter with an accent or tone mark such as ā, ǚ, ṭ or ḻ keeps its code points whether it was stored composed or decomposed. Docs does not normalize Unicode.
+
+In a block the person edited, the words and characters they did not change stay as they were, and the change is what they typed. The Markdown punctuation of an edited block may be written in Docs' own form; for example, emphasis may be written with a different marker than the one first stored, with the same meaning. A host that needs a block's exact source unchanged leaves that block unedited.
+
+`scripts/test-content-preservation-routing.cjs` checks this with three invented clinical notes that have front matter, composed and decomposed accented letters, hard and soft breaks, nested lists and check boxes, one of them with CRLF line endings. It inserts one word into a paragraph in Visual view, saves, and compares the stored bytes with the original plus that word.
+
 ## Inserting text
 
 `yavc.docs/insert@1` takes `{text, format}`, where `format` is `"markdown"` (the default) or `"plain"`. A host that puts a passage into the document, such as a button that copies a selection from one note into another, uses it and not the system clipboard, which the action never touches.
