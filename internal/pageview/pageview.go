@@ -218,7 +218,11 @@ func (p parser) block(n ast.Node) (*Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Node{Type: "paragraph", Content: inline}, nil
+		out := &Node{Type: "paragraph", Content: inline}
+		if raw, ok := attrblock.Raw(n); ok {
+			out.Attrs = map[string]any{"attributes": raw}
+		}
+		return out, nil
 	case *ast.Heading:
 		if !p.atx(node) {
 			return nil, ErrNotEditable
@@ -722,6 +726,16 @@ func serializeBlock(n *Node, indent string) (string, error) {
 		// label may run over several lines, would be taken out of the text.
 		if s := strings.Join(lines, "\n"); definitionStart.MatchString(s) {
 			lines[0] = `\` + lines[0]
+		}
+		last := len(lines) - 1
+		if at, _, looks := attrblock.TrailingDirection(lines[last]); looks {
+			brace := at + strings.Index(lines[last][at:], "{")
+			lines[last] = lines[last][:brace] + `\` + lines[last][brace:]
+		}
+		if raw := blockAttr(n.Attrs); raw != "" {
+			if _, ok := attrblock.Direction(raw); ok {
+				lines[last] = strings.TrimLeft(lines[last]+" {"+raw+"}", " ")
+			}
 		}
 		return strings.Join(lines, "\n"+indent), nil
 	case "heading":

@@ -3076,6 +3076,16 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                         checked: function () { return blockStyle() === s[0]; }, hidden: unformatted, disabled: noEdit,
                         run: function () { applyFormat(s[0]); } };
                 }) });
+            if (isDocs) {
+                function directionState() { return formatsThePage() && visual.api && visual.api.directionState ? visual.api.directionState() : null; }
+                function noDirection() { return noEdit() || !directionState(); }
+                var directions = [['auto', 'Automatic'], ['ltr', 'Left to Right'], ['rtl', 'Right to Left']];
+                table.push({ id: 'paragraph-direction', label: 'Paragraph Direction', hidden: unformatted, disabled: noDirection,
+                    reason: 'Place the caret in a paragraph or select paragraphs in the page view.',
+                    items: directions.map(function (choice) { return { id: 'paragraph-direction-' + choice[0], label: choice[1], choice: 'paragraph-direction', value: choice[0],
+                        checked: function () { var state = directionState(); return !!state && state.value === choice[0]; }, disabled: noDirection,
+                        run: function () { if (!noDirection()) return visual.api.run('paragraph-direction', choice[0]); } }; }) });
+            }
             if (window.yavcMdEditor) {
                 table.push(window.yavcMdEditor.tableCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
                 table.push(window.yavcMdEditor.boxCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
@@ -3228,7 +3238,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 { id: 'insert', label: 'Insert', glyph: 'plus', items: ['link', 'insert', 'table', 'box', 'footnote', '-', 'insert-timestamp', 'insert-date', 'stamp-modified'] }
             ];
             /* Format, where there is formatting to do. */
-            if (formatOffered) { titles.push({ id: 'format', label: 'Format', glyph: 'paragraph', items: ['style', '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
+            if (formatOffered) { titles.push({ id: 'format', label: 'Format', glyph: 'paragraph', items: ['style', ...(isDocs ? ['paragraph-direction'] : []), '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
             if(current()&&(current().lang==='markdown'||hostSuggestions))titles.push({id:'review',label:'Review',glyph:'comments',items:['suggestion-previous','suggestion-next','-','review-changes','-','review-addition','review-deletion','review-replacement','review-comment','review-highlight','-','review-accept-all','review-reject-all']});
             /* The host's commands sit in File after the command each names,
                or after Save As. One for Review goes after the command it

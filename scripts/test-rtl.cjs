@@ -54,6 +54,46 @@ function documentXML(buffer){
   const hebrew=paragraphs.find(x=>x.includes('פסקה')),english=paragraphs.find(x=>x.includes('This is English'));
   assert.ok(/<w:bidi\b/.test(hebrew)&&/<w:rtl\b/.test(hebrew),engine+': the Hebrew paragraph is bidirectional in the Word file');
   assert.ok(!/<w:bidi\b/.test(english)&&!/<w:rtl\b/.test(english),engine+': the English paragraph is not');
+  phase='explicit paragraph direction';await call(p,'view',{mode:'document'});
+  const englishPara=rich.locator('p').filter({hasText:'This is English, with a full stop.'});await englishPara.click();
+  const directionCommand=(mode)=>p.evaluate(mode=>pudlCommands.run('paragraph-direction-'+mode,null,document.querySelector('[data-applet]')),mode);
+  const checked=mode=>p.evaluate(mode=>{const c=pudlCommands.find('paragraph-direction-'+mode,document.querySelector('[data-applet]'));return !!c&&!!pudlCommands.value(c,'checked');},mode);
+  assert.ok(await p.evaluate(()=>!!pudlCommands.find('paragraph-direction-auto',document.querySelector('[data-applet]'))),'Paragraph Direction is available');
+  await p.waitForFunction(()=>{const c=pudlCommands.find('paragraph-direction-auto',document.querySelector('[data-applet]'));return c&&pudlCommands.value(c,'checked');});
+  await p.getByRole('menuitem',{name:'Format',exact:true}).click();
+  const directionMenu=p.getByRole('menuitem',{name:'Paragraph Direction',exact:true});await directionMenu.hover();
+  const autoItem=p.getByRole('menuitemradio',{name:'Automatic',exact:true});await autoItem.waitFor();assert.equal(await autoItem.getAttribute('aria-checked'),'true');
+  await p.getByRole('menuitemradio',{name:'Right to Left',exact:true}).click();
+  const directed=source.replace('This is English, with a full stop.','This is English, with a full stop. {dir="rtl"}');
+  assert.equal((await call(p,'document')).text,directed);
+  assert.equal(await englishPara.getAttribute('dir'),'rtl');assert.equal(await englishPara.evaluate(el=>getComputedStyle(el).direction),'rtl');assert.equal(await checked('rtl'),true);
+  await call(p,'view',{mode:'preview'});assert.equal(await p.locator('.doc-block p').filter({hasText:'This is English'}).getAttribute('dir'),'rtl');
+  await call(p,'view',{mode:'text'});assert.ok((await p.locator('.cm-content').innerText()).includes('{dir="rtl"}'));
+  // Print and Word must also honor explicit direction on an English paragraph.
+  await p.evaluate(()=>{window.printed=false;pudlCommands.run('print-document',null,document.querySelector('[data-applet]'));});await p.waitForFunction(()=>window.printed);
+  const explicitPrint=await p.locator('.ed-print-frame').evaluate(frame=>Array.from(frame.contentDocument.querySelectorAll('.doc-page-flow p')).find(e=>e.textContent.startsWith('This is English')).getAttribute('dir'));
+  assert.equal(explicitPrint,'rtl');await p.locator('.ed-print-frame').evaluate(frame=>frame.contentWindow.dispatchEvent(new Event('afterprint')));
+  const explicitDownload=p.waitForEvent('download');await p.evaluate(()=>pudlCommands.run('export-docx',null,document.querySelector('[data-applet]')));
+  const explicitXml=documentXML(await require('node:fs/promises').readFile(await (await explicitDownload).path()));
+  const explicitEnglish=explicitXml.match(/<w:p(?: [^>]*)?>[\s\S]*?<\/w:p>/g).find(x=>x.includes('This is English'));
+  assert.match(explicitEnglish,/<w:bidi\b/);
+  await call(p,'view',{mode:'document'});await englishPara.click();await directionCommand('auto');
+  assert.equal((await call(p,'document')).text,source);assert.equal(await englishPara.getAttribute('dir'),'auto');assert.equal(await checked('auto'),true);
+  // A mixed selection has no tick. One choice changes both paragraphs in one edit.
+  await directionCommand('rtl');assert.equal((await call(p,'document')).text,directed);
+  const selectParagraphs=()=>p.evaluate(()=>{const paras=[...document.querySelectorAll('.ProseMirror > p')],a=paras.find(e=>e.textContent.startsWith('This is English')),b=paras.find(e=>e.textContent.startsWith('פסקה'));const range=document.createRange();range.setStart(a,0);range.setEnd(b,b.childNodes.length);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);});
+  await selectParagraphs();
+  await p.waitForFunction(()=>{const root=document.querySelector('[data-applet]'),command=id=>pudlCommands.find(id,root);return !pudlCommands.value(command('paragraph-direction'),'disabled')&&['auto','ltr','rtl'].every(mode=>!pudlCommands.value(command('paragraph-direction-'+mode),'checked'));});
+  await directionCommand('ltr');
+  const both=source.replace('This is English, with a full stop.','This is English, with a full stop. {dir="ltr"}').replace('פסקה בעברית עם פיסוק, כמו זה.','פסקה בעברית עם פיסוק, כמו זה. {dir="ltr"}');
+  assert.equal((await call(p,'document')).text,both);
+  await p.evaluate(()=>pudlCommands.run('undo',null,document.querySelector('[data-applet]')));assert.equal((await call(p,'document')).text,directed);
+  await englishPara.click();await p.waitForFunction(()=>{const c=pudlCommands.find('paragraph-direction-rtl',document.querySelector('[data-applet]'));return c&&pudlCommands.value(c,'checked');});await directionCommand('auto');assert.equal((await call(p,'document')).text,source);
+  // The first paragraph of a list item also determines the direction of its marker.
+  const item=rich.locator('li').filter({hasText:'item two'});await item.locator('p').click();await p.waitForFunction(()=>{const c=pudlCommands.find('paragraph-direction-auto',document.querySelector('[data-applet]'));return c&&pudlCommands.value(c,'checked');});await directionCommand('rtl');
+  assert.equal((await call(p,'document')).text,source.replace('- item two','- item two {dir="rtl"}'));
+  assert.equal(await item.evaluate(el=>getComputedStyle(el).direction),'rtl');
+  await call(p,'view',{mode:'preview'});assert.equal(await p.locator('.doc-block li').filter({hasText:'item two'}).getAttribute('dir'),'rtl');
   assert.deepEqual(errors,[]);console.log(engine+': each block and line takes its own direction in the page, the preview, the text, print and the Word file');
  }catch(err){console.error(engine,phase,errors);throw err;}finally{await b.close();}
 }})().catch(err=>{console.error(err);process.exitCode=1;});
