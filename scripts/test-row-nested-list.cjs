@@ -1,5 +1,5 @@
 // Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0
-// A table row taller than a page in a host's flowing block is cut inside the row (decision 173), also when a cell holds a list (decision 183): each list item is there once and in order, the row has a gap in it, and
+// A table row taller than a page in a host's flowing block is cut inside the row (decision 173), also when a cell holds a list (decision 183) or a code block (decision 219): each list item is there once and in order, the row has a gap in it, and
 // no item runs off the page. Document view on a small page, against a built content package in an independent host:
 //   node scripts/test-row-nested-list.cjs <artifact> [chromium firefox webkit]
 const assert = require('node:assert/strict'), http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path'), pw = require('playwright');
@@ -47,6 +47,36 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                     assert.deepEqual(errors, []);
                     console.log(engine + ': a row with a ' + code + ' list in a cell is cut inside the row, each item once and in order');
                 }
+                // A row with a code block in a cell is cut inside the code block, between its lines: each line is there once and in order, on the page and in print, and none runs off its page.
+                await p.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs&plain`); await p.locator('#document .ProseMirror').waitFor();
+                await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{gkcode}}\n\nAfter the table.\n');
+                await p.evaluate(() => pudlActions.run('yavc.docs/view@1', { mode: 'document' }, { grant: 'all' }));
+                await p.waitForFunction(() => /Code90 /.test((document.querySelector('#document [data-host-shortcode="gkcode"] pre') || {}).textContent || ''));
+                let lastCode = -1, sameCode = 0; for (let i = 0; i < 30 && sameCode < 3; i++) { await p.waitForTimeout(700); const n = await p.evaluate(() => document.querySelectorAll('#document .doc-page-gap').length); sameCode = n > 0 && n === lastCode ? sameCode + 1 : 0; lastCode = n; }
+                const code = await p.evaluate(() => {
+                    const root = document.querySelector('#document .ProseMirror'), page = root.closest('.doc-paginated'), sheet = parseFloat(page.style.getPropertyValue('--sheet-height')), top = page.getBoundingClientRect().top, zoom = Number(page.style.zoom) || 1;
+                    const row = Array.from(root.querySelectorAll('tr')).find(r => /R-2/.test(r.textContent) && !r.closest('.doc-page-gap'));
+                    const found = [], over = [], range = document.createRange(), walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+                    let node; while ((node = walker.nextNode())) {
+                        if (node.parentElement.closest('.doc-page-gap')) continue;
+                        for (const m of node.data.matchAll(/Code(\d+) /g)) {
+                            found.push(Number(m[1])); range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+                            const r = range.getBoundingClientRect(), at = (r.top - top) / zoom, end = (r.bottom - top) / zoom, sheets = Math.floor(at / (sheet + 24));
+                            if (end > sheets * (sheet + 24) + sheet + 1) over.push(Number(m[1]));
+                        }
+                    }
+                    return { found, gaps: row ? row.querySelectorAll('.doc-page-gap').length : -1, over, tooTall: /indivisible block is taller than the page/.test(document.body.innerText) };
+                });
+                assert.deepEqual(code.found, Array.from({ length: 90 }, (_, i) => i + 1), engine + ': each line of code is there once and in order');
+                assert.ok(code.gaps >= 1, engine + ': the row is cut inside (' + code.gaps + ' gaps in it)');
+                assert.deepEqual(code.over, [], engine + ': no line of code runs off its page');
+                assert.equal(code.tooTall, false, engine + ': the page does not say the row is too tall');
+                await p.evaluate(() => { window.printed = 0; const append = document.body.append.bind(document.body); document.body.append = (...nodes) => { append(...nodes); for (const n of nodes) { if (n.tagName === 'IFRAME') { n.contentWindow.print = () => { window.printed++; }; } } }; return pudlCommands.run('print-document', null, document.querySelector('#document')); });
+                await p.waitForFunction(() => window.printed === 1);
+                const printedCode = await p.locator('.ed-print-frame').evaluate(f => (f.contentDocument.body.textContent.match(/Code\d+ /g) || []).map(t => Number(/\d+/.exec(t)[0])));
+                assert.deepEqual(printedCode, Array.from({ length: 90 }, (_, i) => i + 1), engine + ': print has each line of code once, in order');
+                assert.deepEqual(errors, []);
+                console.log(engine + ': a row with a code block in a cell is cut between the lines of code, each line once and in order');
                 // A row with a table in a cell is not cut (decision 183), so it is said to be too tall, on the page and in print, and does not run off the page without a word.
                 await p.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs&plain`); await p.locator('#document .ProseMirror').waitFor();
                 await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{gknested}}\n\nAfter the table.\n');
