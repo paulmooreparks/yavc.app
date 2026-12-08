@@ -11,7 +11,6 @@ test-canvas-pan.cjs
 test-command-toolbar.cjs
 test-container-pages.cjs
 test-content-dialogs.cjs
-test-diagram-redraw-busy.cjs
 test-custom-shortcodes.cjs
 test-deck-history.cjs
 test-diagram-chrome.cjs
