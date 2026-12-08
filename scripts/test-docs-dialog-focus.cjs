@@ -4,7 +4,8 @@ const assert=require('node:assert/strict'),pw=require('playwright');
 const port=process.env.YAVC_CHROME_TEST_PORT||'8440';
 const focus=p=>p.evaluate(()=>{const n=document.activeElement;return {label:n.getAttribute('aria-label')||n.innerText?.trim()||'',title:n.classList.contains('menubar-title'),toolbar:n.closest('[role=toolbar]')?.getAttribute('aria-label'),role:n.getAttribute('role'),tag:n.tagName};});
 async function seek(p,predicate,key='Tab',limit=45){for(let i=0;i<=limit;i++){const f=await focus(p);if(predicate(f))return;await p.keyboard.press(key);}throw new Error('Could not reach the requested control: '+JSON.stringify(await focus(p)));}
-async function menu(p,title,row){await seek(p,f=>f.title);await seek(p,f=>f.title&&f.label===title,'ArrowRight');await p.keyboard.press('Enter');await seek(p,f=>f.label.startsWith(row),'ArrowDown');}
+// The page starts with its last field focused. The menubar precedes it in tab order; do not rely on wrapping past the end of the page.
+async function menu(p,title,row){await seek(p,f=>f.title,'Shift+Tab');await seek(p,f=>f.title&&f.label===title,'ArrowRight');await p.keyboard.press('Enter');await seek(p,f=>f.label.startsWith(row),'ArrowDown');}
 async function returned(p,locator){await p.waitForFunction(el=>document.activeElement===el,await locator.elementHandle(),{timeout:3000}).catch(async()=>{assert.fail('Focus did not return: '+JSON.stringify(await focus(p)));});}
 (async()=>{for(const engine of process.argv.slice(2).length?process.argv.slice(2):['chromium','firefox','webkit']){
  const b=await pw[engine].launch({headless:true}),p=await b.newPage({viewport:{width:1440,height:960}}),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(20000);let phase='startup';
