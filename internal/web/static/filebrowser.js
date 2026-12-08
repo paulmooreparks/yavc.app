@@ -113,6 +113,8 @@
         var cwd = null, selected = null, expanded = {}, currentPath = null, destroyed = false, navigation = 0;
         var changed = function () { };
         var say = o.say || function () { };
+        /* What a failure says to a person: its message, without the "Error: " that String() puts before it, since a host may keep it on screen. */
+        function errorText(error) { return error && error.message ? error.message : String(error); }
         var linkFor = o.linkFor || function () { return '#'; };
         var navigationRoot = o.navigationRoot && o.navigationRoot.replace(/\/$/, '') || '';
         function allowed(path) {
@@ -132,7 +134,7 @@
             var request = ++navigation;
             if (o.onLoading) { o.onLoading(true); }
             try { if (F.load) { await F.load(node); } }
-            catch (error) { if (!destroyed && request === navigation) { say(String(error), true); if (o.onLoading) { o.onLoading(false); } } return; }
+            catch (error) { if (!destroyed && request === navigation) { say(errorText(error), true); if (o.onLoading) { o.onLoading(false); } } return; }
             if (destroyed || request !== navigation || !allowed(F.pathOf(node))) { return; }
             cwd = node;
             selected = null;
@@ -148,7 +150,7 @@
             if (!allowed(path)) return false;
             var request = ++navigation, node;
             try { node = F.lookup ? await F.lookup(path) : F.resolve(null, path); }
-            catch (error) { if (!destroyed && request === navigation) { say(String(error), true); } return false; }
+            catch (error) { if (!destroyed && request === navigation) { say(errorText(error), true); } return false; }
             if (destroyed || request !== navigation) { return false; }
             if (node && node.children && allowed(F.pathOf(node))) { await go(node); return true; }
             say(path + ': no such folder', true);
@@ -259,7 +261,7 @@
             if (!expanded[path]) { return; }
             var node = F.resolve(null, path);
             if (F.load && node) {
-                try { await F.load(node); } catch (error) { if (!destroyed) { say(String(error), true); } return; }
+                try { await F.load(node); } catch (error) { if (!destroyed) { say(errorText(error), true); } return; }
                 if (!destroyed) { drawTree(); }
                 return;
             }
@@ -355,7 +357,7 @@
             var more = e.target.closest('[data-more-path]');
             if (more && F.load) {
                 e.preventDefault(); more.disabled = true;
-                Promise.resolve(F.load(F.resolve(null, more.dataset.morePath), true)).then(function () { if (!destroyed) { render(); } }).catch(function (error) { if (!destroyed) { more.disabled = false; say(String(error), true); } });
+                Promise.resolve(F.load(F.resolve(null, more.dataset.morePath), true)).then(function () { if (!destroyed) { render(); } }).catch(function (error) { if (!destroyed) { more.disabled = false; say(errorText(error), true); } });
                 return;
             }
             /* Links in the tree, the path bar and the rows are addresses of
