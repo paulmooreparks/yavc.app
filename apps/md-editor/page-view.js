@@ -2418,9 +2418,8 @@ var schemaCache = null;
       var from = s.selection.from, to = s.selection.to;
       function unchanged() { return on && view === v && !sourceStale && !frozen && v.state.doc === s.doc && v.state.selection.eq(s.selection); }
       window.yavcDialog.askText('Link', 'Address', current, { signal: o.signal, placeholder: 'https://', help: 'Leave the address empty to take the link away.', okLabel: 'Apply', validate: function () { return unchanged() ? null : 'The document or selection changed. Reopen this form.'; } }).then(function (address) {
-        if (!unchanged()) return;
+        if (!unchanged() || address == null) return;
         v.focus();
-        if (address == null) return;
         var tr = v.state.tr;
         if (from === to) {
           if (!address) return;

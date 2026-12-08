@@ -279,7 +279,7 @@
             if (current() === t) { view.dispatch({ effects: effects }); if (!preserveRich && viewMode !== 'text') return setView(viewMode); }
             else t.state = t.state.update({ effects: effects }).state;
         }
-        var wrapComp = null, longLineField = null, wrapQueued = false, langComp = null, lintComp = null, roComp = null, keyComp = null, lspComp = null, lsp = null;
+        var wrapComp = null, longLineField = null, wrapQueued = false, langComp = null, lintComp = null, roComp = null, nameComp = null, keyComp = null, lspComp = null, lsp = null;
         var startFile = fileFrom(opts.state) || (opts.ownsUrl ? fileFrom(location.search) : null);
         var startLine = Number(new URLSearchParams(opts.state || (opts.ownsUrl ? location.search : '')).get('line')) || 1;
 
@@ -497,8 +497,11 @@
             var best = 0; Object.keys(steps).forEach(function (step) { if (!best || steps[step] > steps[best] || steps[step] === steps[best] && +step < +best) { best = step; } });
             return best ? CM.indentUnit.of(new Array(+best + 1).join(' ')) : [];
         }
-        function extensionsFor(tab,raw) {
+        function textAttributes(tab) {
             var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
+            return CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, spellcheck: 'false' } : { 'aria-label': textName });
+        }
+        function extensionsFor(tab,raw) {
             return [
                     indentFrom(raw),
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(),
@@ -524,7 +527,7 @@
                     // Each line takes its direction from its own first strong character, so a Hebrew or Arabic line sits at the right (docs: CodeMirror's perLineTextDirection).
                     CM.EditorView.perLineTextDirection.of(true),
                     window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [],
-                    CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, spellcheck: 'false' } : { 'aria-label': textName }),
+                    nameComp.of(textAttributes(tab)),
                     CM.EditorView.updateListener.of(function (u) {
                         if(u.docChanged&&u.startState.field(longLineField)!==u.state.field(longLineField))refreshWrap();
                         if(hostSuggestions&&tabs[active]===tab)hostSuggestions.update(u);
@@ -965,7 +968,7 @@
             if(current()===t)window.yavcMdEditor.refreshReferences(root,picturesHost());
             t.readOnly = !resources.canWrite(accepted); t.saveFailed = !!syncError; t.fresh = false; t.external = false;
             t.modified = !!syncError || sourceModified(t) || ticket !== t.saveTicket;
-            var effects = [langComp.reconfigure(langExtension(t.lang)), lintComp.reconfigure(lintExtension(t))];
+            var effects = [langComp.reconfigure(langExtension(t.lang)), lintComp.reconfigure(lintExtension(t)), nameComp.reconfigure(textAttributes(t))];
             if (current() === t) view.dispatch({ effects: effects }); else t.state = t.state.update({ effects: effects }).state;
             await refreshAccess(t, !!syncError); if (destroyed || !tabs.includes(t)) return false;
             renderTabs(); announce(); keep();
@@ -3422,7 +3425,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             loadKit().then(function () { FORMATS = window.yavcMdEditor.FORMATS; STYLES = window.yavcMdEditor.STYLES; INSERTS = window.yavcMdEditor.INSERTS; SHORTCODES = window.yavcMdEditor.SHORTCODES; commandsChanged(); });
             setupExplorer();
             setupExplorerSplit();
-            wrapComp = new CM.Compartment(); langComp = new CM.Compartment(); lintComp = new CM.Compartment(); roComp = new CM.Compartment();
+            wrapComp = new CM.Compartment(); langComp = new CM.Compartment(); lintComp = new CM.Compartment(); roComp = new CM.Compartment(); nameComp = new CM.Compartment();
             longLineField=CM.StateField.define({create:function(state){return docLongLine(state.doc);},update:function(value,tr){
                 if(!tr.docChanged)return value;var found=false;tr.changes.iterChangedRanges(function(a,b,from,to){for(var at=from;at<=to;){var line=tr.newDoc.lineAt(at);if(line.length>WRAP_LINE_LIMIT){found=true;break;}if(line.to>=to)break;at=line.to+1;}});return found||value&&docLongLine(tr.newDoc);
             }});

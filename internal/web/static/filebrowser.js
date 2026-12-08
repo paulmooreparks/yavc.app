@@ -713,6 +713,7 @@
             if (b) { b.destroy(); }
             dlg.remove();
             d(value);
+            setTimeout(function(){pickerFocus.restore(value==null);},0);
         }
         function abort() { finish(null); }
 
