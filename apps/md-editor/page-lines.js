@@ -67,10 +67,34 @@
         if(first!==text)return place;
         return {anchor:item.parentElement,offset:Array.prototype.indexOf.call(item.parentElement.childNodes,item),pos:place.pos};
     }
+    /* The places a cell that holds a table can be cut (decision 220): before each of its blocks, and before each row of the table, never inside a row of it.
+       A place before an inner row is recorded before the row itself, so that print's copy of a piece holds whole rows, and its gaps go at the start of
+       every cell of that row, so that the whole row moves to the next page. A cell with two tables, a table in a table, a merged inner cell or loose text
+       beside the table gives null, and the row is not cut. */
+    function tableStream(cell,clean,position){
+        var tables=cell.querySelectorAll('table');
+        if(tables.length!==1||tables[0].parentElement!==cell)return null;
+        var table=tables[0],rows=Array.from(table.rows).filter(function(r){return !r.classList.contains('doc-page-gap');});
+        if(!rows.length||rows.some(function(r){return Array.from(r.cells).some(function(c){return c.rowSpan!==1||c.colSpan!==1;});}))return null;
+        function at(anchor,offset){return {anchor:anchor,offset:offset,pos:position?position(anchor,offset):0};}
+        /* A child's place among its siblings without the gaps of an earlier layout, which are taken out before the new ones go in. */
+        function index(node){var n=0;for(var c=node.parentNode.firstChild;c&&c!==node;c=c.nextSibling)if(!(c.nodeType===1&&c.classList.contains('doc-page-gap')))n++;return n;}
+        var units=[];
+        for(var child of Array.from(cell.childNodes)){
+            if(child.nodeType===Node.TEXT_NODE){if(child.data.trim())return null;continue;}
+            if(child.nodeType!==Node.ELEMENT_NODE||child.classList.contains('doc-page-gap')||getComputedStyle(child).display==='none')continue;
+            if(child===table){rows.forEach(function(r){var box=r.getBoundingClientRect(),unit=at(r.parentNode,index(r));unit.top=clean(box.top);unit.bottom=clean(box.bottom);unit.gaps=Array.from(r.cells).map(function(c){return at(c,0);});units.push(unit);});continue;}
+            var box=child.getBoundingClientRect(),unit=at(cell,index(child));unit.top=clean(box.top);unit.bottom=clean(box.bottom);units.push(unit);
+        }
+        return units;
+    }
+    /* Where a cut's gaps go in one cell: at the cut, or at the start of each cell of the inner row that it moves (tableStream). */
+    function gapPlaces(anchor){return anchor.gaps||[anchor];}
     function rowBands(row,origin,scale,gaps,position){
-        if(row.cells.length>64||Array.from(row.cells).some(function(cell){return cell.rowSpan!==1||cell.colSpan!==1||cell.querySelector('table')||blocked(cell,position);}))return null;
+        if(row.cells.length>64||Array.from(row.cells).some(function(cell){return cell.rowSpan!==1||cell.colSpan!==1||blocked(cell,position);}))return null;
         function clean(y){return (y-origin)/scale-gaps.reduce(function(sum,gap){return sum+(gap.bottom<=y+.5?gap.height:0);},0);}
-        var cells=Array.from(row.cells),streams=cells.map(function(cell){return lines(cell,origin,scale,gaps,position,true)||[];}),candidates=[];
+        var cells=Array.from(row.cells),streams=cells.map(function(cell){return cell.querySelector('table')?tableStream(cell,clean,position):lines(cell,origin,scale,gaps,position,true)||[];}),candidates=[];
+        if(streams.some(function(stream){return !stream;}))return null;
         if(streams.some(function(stream,index){return !stream.length&&cells[index].textContent.trim();}))return null;
         streams.forEach(function(stream){stream.slice(1).forEach(function(line){candidates.push(line.top);});});
         candidates.sort(function(a,b){return a-b;});var cuts=[],last=-Infinity;
@@ -80,7 +104,7 @@
                 var next=stream.findIndex(function(line){return line.top>=cut-.5;}),previous=next<0?stream[stream.length-1]:stream[next-1];
                 if(previous&&previous.bottom>cut+.5||next===0){safe=false;return;}
                 if(next<0){var cell=cells[index];anchors.push({anchor:cell,offset:cell.childNodes.length,pos:position?position(cell,cell.childNodes.length):0,exhausted:true});return;}
-                var line=stream[next];anchors.push(beforeItem({anchor:line.anchor,offset:line.offset,pos:line.pos}));
+                var line=stream[next];anchors.push(line.gaps?{anchor:line.anchor,offset:line.offset,pos:line.pos,gaps:line.gaps}:beforeItem({anchor:line.anchor,offset:line.offset,pos:line.pos}));
             });
             if(safe&&anchors.some(function(anchor){return anchor&&!anchor.exhausted;})){cuts.push({top:cut,anchors:anchors});last=cut;}
         });
@@ -170,5 +194,5 @@
         });
         return output;
     }
-    window.yavcPageLines = Object.freeze({ measure: lines,rowBands:rowBands,insert: insert, fragment: fragment });
+    window.yavcPageLines = Object.freeze({ measure: lines,rowBands:rowBands,gapPlaces:gapPlaces,insert: insert, fragment: fragment });
 })();

@@ -19,6 +19,8 @@
         {name:'gkloose',title:'Loose List',kind:'block',example:'{{gkloose}}'},
         {name:'gknested',title:'Nested Table',kind:'block',example:'{{gknested}}'},
         {name:'gkcode',title:'Code in a Cell',kind:'block',example:'{{gkcode}}'},
+        {name:'gknested2',title:'Two-Column Nested Table',kind:'block',example:'{{gknested2}}'},
+        {name:'gkmerged',title:'Nested Table With Merged Cells',kind:'block',example:'{{gkmerged}}'},
         {name:'gknone',title:'Live',kind:'block',example:'{{gknone}}'},
         {name:'gkbroken',title:'Broken',kind:'block',example:'{{gkbroken}}'}
     ].map(function(d){return Object.assign({description:'Synthetic host shortcode',params:[]},d);});
@@ -34,6 +36,10 @@
         gklist:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><ul>'+Array.from({length:60},function(_,i){return '<li>Item'+(i+1)+' of the list is short.</li>';}).join('')+'</ul></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         gkloose:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><ul>'+Array.from({length:60},function(_,i){return '<li><p>Item'+(i+1)+' of the list is short.</p></li>';}).join('')+'</ul></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         gknested:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><table><tbody>'+Array.from({length:60},function(_,i){return '<tr><td>Item'+(i+1)+' of the nested table is short.</td></tr>';}).join('')+'</tbody></table></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
+        /* A nested table of two columns, whose right-hand cells take one, two or three lines, with a paragraph before and after it in the cell (decision 220). */
+        gknested2:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><p>Before the nested table.</p><table><tbody>'+Array.from({length:40},function(_,i){return '<tr><td>Left'+(i+1)+' </td><td>Right'+(i+1)+' '+words(1+(i%3)*12)+'</td></tr>';}).join('')+'</tbody></table><p>After the nested table.</p></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
+        /* A nested table with a merged cell, which is still not cut (decision 220). */
+        gkmerged:{html:'<table><thead><tr><th>ID</th><th>Needs</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><table><tbody><tr><td colspan="2">Merged.</td></tr>'+Array.from({length:60},function(_,i){return '<tr><td>Item'+(i+1)+'</td><td>of the merged table is short.</td></tr>';}).join('')+'</tbody></table></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         /* A flowing table with a row whose cell holds a code block taller than a page, with a blank line in it. */
         gkcode:{html:'<table><thead><tr><th>ID</th><th>Code</th></tr></thead><tbody><tr><td>R-1</td><td>Short.</td></tr><tr><td>R-2</td><td><p>Before the code.</p><pre><code>'+Array.from({length:90},function(_,i){return 'Code'+(i+1)+' = step('+(i+1)+');'+(i===44?'\n':'');}).join('\n')+'</code></pre><p>After the code.</p></td></tr><tr><td>R-3</td><td>Last row.</td></tr></tbody></table>',flow:true},
         gknone:{html:'<p>A live drawing.</p>',print:'none'},

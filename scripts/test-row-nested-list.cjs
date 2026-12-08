@@ -1,5 +1,5 @@
 // Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0
-// A table row taller than a page in a host's flowing block is cut inside the row (decision 173), also when a cell holds a list (decision 183) or a code block (decision 219): each list item is there once and in order, the row has a gap in it, and
+// A table row taller than a page in a host's flowing block is cut inside the row (decision 173), also when a cell holds a list (decision 183), a code block (decision 219) or a nested table (decision 220): each list item is there once and in order, the row has a gap in it, and
 // no item runs off the page. Document view on a small page, against a built content package in an independent host:
 //   node scripts/test-row-nested-list.cjs <artifact> [chromium firefox webkit]
 const assert = require('node:assert/strict'), http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path'), pw = require('playwright');
@@ -77,9 +77,51 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                 assert.deepEqual(printedCode, Array.from({ length: 90 }, (_, i) => i + 1), engine + ': print has each line of code once, in order');
                 assert.deepEqual(errors, []);
                 console.log(engine + ': a row with a code block in a cell is cut between the lines of code, each line once and in order');
-                // A row with a table in a cell is not cut (decision 183), so it is said to be too tall, on the page and in print, and does not run off the page without a word.
+                // A row with a table in a cell is cut between the rows of that table (decision 220): each inner row is there once and in order, on the page and in print,
+                // the cells of one inner row are on the same page, and none runs off its page. gknested has one column; gknested2 has two, of uneven height, with a paragraph either side.
+                for (const [nested, count, marks] of [['gknested', 60, ['Item']], ['gknested2', 40, ['Left', 'Right']]]) {
+                    await p.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs&plain`); await p.locator('#document .ProseMirror').waitFor();
+                    await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{' + nested + '}}\n\nAfter the table.\n');
+                    await p.evaluate(() => pudlActions.run('yavc.docs/view@1', { mode: 'document' }, { grant: 'all' }));
+                    await p.waitForFunction(c => document.querySelectorAll('#document [data-host-shortcode="' + c + '"] table table tr').length >= 40, nested);
+                    let lastNested = -1, sameNested = 0; for (let i = 0; i < 30 && sameNested < 3; i++) { await p.waitForTimeout(700); const n = await p.evaluate(() => document.querySelectorAll('#document .doc-page-gap').length); sameNested = n > 0 && n === lastNested ? sameNested + 1 : 0; lastNested = n; }
+                    const shape = await p.evaluate(marks => {
+                        const root = document.querySelector('#document .ProseMirror'), page = root.closest('.doc-paginated'), sheet = parseFloat(page.style.getPropertyValue('--sheet-height')), top = page.getBoundingClientRect().top, zoom = Number(page.style.zoom) || 1;
+                        const row = Array.from(root.querySelectorAll('tr')).find(r => /R-2/.test(r.textContent) && !r.closest('.doc-page-gap') && !r.parentElement.closest('table table'));
+                        const range = document.createRange(), sheetOf = r => Math.floor(((r.top - top) / zoom) / (sheet + 24)), pastFoot = r => (r.bottom - top) / zoom > sheetOf(r) * (sheet + 24) + sheet + 1;
+                        const found = Object.fromEntries(marks.map(m => [m, []])), split = [], over = [];
+                        for (const inner of row.querySelectorAll('table tr')) {
+                            if (inner.classList.contains('doc-page-gap')) continue;
+                            const sheets = [];
+                            for (const cell of inner.cells) {
+                                const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT); let node;
+                                while ((node = walker.nextNode())) {
+                                    if (node.parentElement.closest('.doc-page-gap')) continue;
+                                    for (const m of node.data.matchAll(new RegExp('(' + marks.join('|') + ')(\\d+) ', 'g'))) {
+                                        found[m[1]].push(Number(m[2])); range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+                                        const r = range.getBoundingClientRect(); sheets.push(sheetOf(r)); if (pastFoot(r)) over.push(m[0]);
+                                    }
+                                }
+                            }
+                            if (new Set(sheets).size > 1) split.push(inner.textContent.slice(0, 20));
+                        }
+                        return { found, split, over, gaps: row.querySelectorAll('.doc-page-gap').length, tooTall: /indivisible block is taller than the page/.test(document.body.innerText) };
+                    }, marks);
+                    for (const m of marks) assert.deepEqual(shape.found[m], Array.from({ length: count }, (_, i) => i + 1), engine + ' ' + nested + ': each ' + m + ' row is there once and in order');
+                    assert.ok(shape.gaps >= 1, engine + ' ' + nested + ': the row is cut inside (' + shape.gaps + ' gaps in it)');
+                    assert.deepEqual(shape.split, [], engine + ' ' + nested + ': no inner row has its cells on two pages');
+                    assert.deepEqual(shape.over, [], engine + ' ' + nested + ': no inner row runs off its page');
+                    assert.equal(shape.tooTall, false, engine + ' ' + nested + ': the page does not say the row is too tall');
+                    await p.evaluate(() => { window.printed = 0; const append = document.body.append.bind(document.body); document.body.append = (...nodes) => { append(...nodes); for (const n of nodes) { if (n.tagName === 'IFRAME') { n.contentWindow.print = () => { window.printed++; }; } } }; return pudlCommands.run('print-document', null, document.querySelector('#document')); });
+                    await p.waitForFunction(() => window.printed === 1);
+                    const printed = await p.locator('.ed-print-frame').evaluate((f, mark) => (f.contentDocument.body.textContent.match(new RegExp(mark + '\\d+ ', 'g')) || []).map(t => Number(/\d+/.exec(t)[0])), marks[marks.length - 1]);
+                    assert.deepEqual(printed, Array.from({ length: count }, (_, i) => i + 1), engine + ' ' + nested + ': print has each inner row once, in order');
+                    assert.deepEqual(errors, []);
+                    console.log(engine + ': a row with a ' + nested + ' table in a cell is cut between the inner rows, each row once, in order and on one page');
+                }
+                // A row whose nested table has a merged cell is not cut (decision 220), so it is said to be too tall, on the page and in print, and does not run off the page without a word.
                 await p.goto(`http://127.0.0.1:${server.address().port}${prefix}workspace-lab/index.html?apps=docs&plain`); await p.locator('#document .ProseMirror').waitFor();
-                await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{gknested}}\n\nAfter the table.\n');
+                await p.evaluate(t => pudlActions.run('yavc.docs/set-text@1', { text: t }, { grant: 'all' }), '# Requirements\n\n{{gkmerged}}\n\nAfter the table.\n');
                 await p.evaluate(() => pudlActions.run('yavc.docs/view@1', { mode: 'document' }, { grant: 'all' }));
                 await p.waitForFunction(() => /indivisible block is taller than the page/.test(document.body.innerText), null, { timeout: 30000 });
                 const printNested = await p.evaluate(() => pudlActions.run('yavc.docs/print@1', {}, { grant: 'all' }).then(() => 'printed', e => 'refused: ' + e.message));
@@ -91,7 +133,7 @@ const SOURCE = '# Requirements\n\n{{gklist}}\n\nAfter the table.\n';
                 await p.waitForTimeout(6000);
                 assert.equal(await p.evaluate(() => Array.from(document.querySelectorAll('.yavc-notice:not([hidden])')).filter(n => /Print: .*taller than the page/.test(n.textContent)).length), 1, engine + ': the notice is still there after a toast would have gone');
                 assert.equal(await p.evaluate(() => Array.from(document.querySelectorAll('.pudl-toast, .toast')).filter(t => /taller than the page/.test(t.textContent)).length), 0, engine + ': the reason is not a toast');
-                console.log(engine + ': a row with a table in a cell is said to be too tall, on the page and in print');
+                console.log(engine + ': a row whose nested table has a merged cell is said to be too tall, on the page and in print');
             } catch (err) { console.error(engine, errors.length ? 'page errors: ' + errors.join(' / ') : ''); throw err; } finally { await browser.close(); }
         }
     } finally { server.close(); }
