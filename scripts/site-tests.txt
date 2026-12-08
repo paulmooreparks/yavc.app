@@ -37,6 +37,8 @@ test-editor-indent-unit.cjs
 test-docs-export-properties.cjs
 test-docs-tab-view-switch.cjs
 test-docs-export-collapsible.cjs
+test-docs-dialog-focus.cjs
+test-docs-save-as-name.cjs
 test-editor-panes.cjs
 test-editor-session.cjs
 test-editor-slides-resources.cjs
