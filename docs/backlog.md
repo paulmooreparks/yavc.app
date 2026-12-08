@@ -13,6 +13,12 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 ## Other applets
 
 
+## Slides
+
+- **PowerPoint omits a picture's caption and alternative text.** Insert a picture with a Caption and What It Shows in Slides, then download as PowerPoint. The picture is present, but its caption is absent from the slide XML and its description is `preencoded.png` instead of the entered text. The PDF still shows the caption. Found in a working review on 2026-12-08.
+- **The Picture dialog has no Browse button.** In the Visual view, choose Insert, Other, Picture. The address field accepts a typed URL, but the dialog offers no file picker even on a host with a file service. Found in a working review on 2026-12-08.
+- **A slide thumbnail retains its old accessible name after a title edit.** Change a heading in Text or Visual. The filmstrip thumbnail draws the new heading, but its `aria-label` retains the old title even after the edit settles. Adding or moving a slide rebuilds the filmstrip and fixes the name. Found in a working review on 2026-12-08.
+
 ## Diagrams
 
 

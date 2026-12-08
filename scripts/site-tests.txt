@@ -101,6 +101,7 @@ test-pantry.cjs
 test-operation-feedback.cjs
 test-desktop-preferences.cjs
 test-slides-exclusions.cjs
+test-slides-export-tables.cjs
 test-start.cjs
 test-typography-focus.cjs
 test-late-focus.cjs
