@@ -273,7 +273,8 @@
                 if (node.matches('ul,ol')) {
                     var items = Array.from(node.children).filter(function (li) { return li.tagName === 'LI'; }).map(function (li) {
                         var item = [], run = [];
-                        function flush() { if (run.length) { item.push({ kind: 'paragraph', runs: run, style: typography(li), rtl: getComputedStyle(li).direction === 'rtl' }); run = []; } }
+                        /* Space between the item's blocks is not a paragraph of its own. */
+                        function flush() { if (run.some(function (r) { return r.field || r.footnote || /\S/.test(r.text || ''); })) { item.push({ kind: 'paragraph', runs: run, style: typography(li), rtl: getComputedStyle(li).direction === 'rtl' }); } run = []; }
                         li.childNodes.forEach(function (child) { if (child.nodeType === 3 || child.nodeType === 1 && !/^(P|UL|OL|BLOCKQUOTE|DIV|PRE|SECTION|TABLE|H[1-6])$/.test(child.tagName)) { var holder = document.createElement('span'); if (child.nodeType === 3) { run.push(Object.assign({ text: child.textContent }, typography(li))); } else { holder = child; if (child.matches('input')) { run.push({ text: child.checked ? '[x] ' : '[ ] ' }); } else { run = run.concat(inline(holder)); } } } else { flush(); block(child, item); } }); flush(); return item;
                     });
                     if (items.length) { target.push({ kind: 'list', ordered: node.tagName === 'OL', start: Math.max(1, Number(node.getAttribute('start')) || 1), items: items }); } return;
