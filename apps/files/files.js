@@ -57,7 +57,7 @@
                 '<input type="file" multiple hidden data-role="file-input" />';
             var q = function (sel) { return root.querySelector(sel); };
             el = {
-                detail: q('[data-role="detail"]'), status: q('[data-role="status"]'),
+                detail: q('[data-role="detail"]'), status: q('[data-role="status"]'), list: q('.fm-pathrow').nextElementSibling,
                 fileInput: q('[data-role="file-input"]'), main: q('[data-fb="main"]')
             };
         }
@@ -75,10 +75,15 @@
             if (opts.changed) { opts.changed(stateString()); }
         }
 
-        /* Passing messages use the status line; failed operations use toasts. */
+        /* Passing messages use the status line. A failed operation is a lasting PUDL notice at the top of Files' area, above the list, since a
+           command or a drop has no control of its own to sit beside; it stays until it is dismissed or the next failure replaces it (PUDL: an error
+           the reader must act on is a notice, never a toast; DESIGN.md decision 224). The status line keeps whatever did succeed. */
         function say(msg, isError) {
             if (!el) { return; }
-            if (isError && msg) { window.yavcUtil.toast(msg, 'danger'); el.status.textContent = ''; return; }
+            if (isError && msg) { window.yavcUtil.notice(el.list, msg, 'danger'); return; }
+            /* An empty message is the browser going to another folder (filebrowser.js, go), where an error about the last one no longer applies. A
+               refresh keeps the status and says nothing, so it leaves the notice. */
+            if (!msg) { window.yavcUtil.notice(el.list, ''); }
             el.status.textContent = msg || '';
         }
 
@@ -351,7 +356,9 @@
                 if (res.error) { errors.push(res.error); } else { done++; }
             }
             b.refresh();
-            say((done ? 'Uploaded ' + done + (done === 1 ? ' file.' : ' files.') : '') + (errors.length ? ' ' + errors.join('; ') : ''), errors.length > 0);
+            say(done ? 'Uploaded ' + done + (done === 1 ? ' file.' : ' files.') : '');
+            /* What failed is a notice of its own, so it outlasts the status line's count of what went in. */
+            if (errors.length) { say(errors.join('; '), true); }
         }
 
         /* === Wiring ====================================================== */

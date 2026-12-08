@@ -53,6 +53,7 @@ test-encoded-resources.cjs
 test-export-paper.cjs
 test-file-pane-defaults.cjs
 test-files-dialogs.cjs
+test-files-error-notice.cjs
 test-footnote-continuations.cjs
 test-footnote-exports.cjs
 test-footnote-pdf.cjs
