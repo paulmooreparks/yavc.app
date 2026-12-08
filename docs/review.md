@@ -3,6 +3,9 @@
 ## Tab focus hint for CodeMirror editors, 2026-12-08
 
 The Editor and Docs Text view and both Stylesheet editors (Document Stylesheet and Shared Stylesheet) take Tab for indenting and rely on CodeMirror's Ctrl+M (Shift+Option+M on Mac) focus-mode toggle to let Tab leave the editor. Each editor's content element now references a visually hidden PUDL description (`aria-describedby` pointing to `.visually-hidden`) stating `Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.`, matching `DESIGN.md` decision 77 (no standing instructions in the status bar) and the Diagrams canvas keyboard description. `test-editor-tab-focus-hint.cjs` checks the accessible description and verifies that Ctrl+M then Tab leaves the editor in the Editor Text view and both Stylesheet dialogs.
+## D2 PNG export sizing and decode in WebKit, 2026-12-08
+
+`pngOf` in `apps/diagrams/diagrams.js` checked `/<svg[^>]*\swidth=/` across the whole SVG string before adding explicit dimensions and drew the `<img>` immediately in `onload` without awaiting `img.decode()`. Because D2 emits an outer `<svg>` without `width` or `height` wrapping an inner `<svg>` that has them, `pngOf` left the outer `<svg>` unsized, and in WebKit drawing immediately on `onload` could race with SVG and embedded-font decoding so an immediate PNG export did not match a completed rendering of the same source (`test-diagram-current-export.cjs` in run 48028668386). `pngOf` now sizes the outer root `<svg>` tag (matching `apps/diagram-kit/d2.js`) and awaits `img.decode()` before `drawImage`. The WebKit set-aside line for `test-diagram-current-export.cjs` is removed.
 
 ## PUDL menu and toolbar lifetime, 2026-12-08
 
