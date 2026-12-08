@@ -59,16 +59,30 @@ async function checkHintAndEscape(page, cmSelector, label) {
                 { name, input });
             await callDocs('new', { path: '~/styled-tab-focus.md', text: '---\nstylesheet: ~/shared-tab-focus.css\n---\n\n# Styled\n\nBody.\n' });
             await page.locator('.ProseMirror').waitFor({ state: 'visible' });
+            await callDocs('settled');
 
-            await page.evaluate(() => { const root = document.querySelector('[data-applet="docs"]'); pudlCommands.run('stylesheet', null, root); });
+            const openDialog = async id => {
+                const start = await page.evaluate(id => {
+                    const root = document.querySelector('[data-applet="docs"]');
+                    const cmd = pudlCommands.find(id, root);
+                    if (!cmd) return { error: 'missing command ' + id };
+                    const disabled = typeof cmd.disabled === 'function' ? cmd.disabled() : !!cmd.disabled;
+                    if (disabled) return { error: 'disabled: ' + (typeof cmd.reason === 'function' ? cmd.reason() : cmd.reason || id) };
+                    pudlCommands.run(id, null, root);
+                    return { ok: true };
+                }, id);
+                assert.ok(start.ok, engine + ': ' + id + ' command should be enabled: ' + JSON.stringify(start));
+            };
+
+            await openDialog('stylesheet');
             await checkHintAndEscape(page, '.md-style-dialog .cm-content', engine + ' Document Stylesheet editor');
             await page.keyboard.press('Escape');
-            await page.locator('.md-style-dialog').waitFor({ state: 'hidden' });
+            await page.locator('.md-style-dialog').waitFor({ state: 'detached' });
 
-            await page.evaluate(() => { const root = document.querySelector('[data-applet="docs"]'); pudlCommands.run('shared-stylesheet', null, root); });
+            await openDialog('shared-stylesheet');
             await checkHintAndEscape(page, '.md-style-dialog .cm-content', engine + ' Shared Stylesheet editor');
             await page.keyboard.press('Escape');
-            await page.locator('.md-style-dialog').waitFor({ state: 'hidden' });
+            await page.locator('.md-style-dialog').waitFor({ state: 'detached' });
 
             assert.deepEqual(errors, []);
             console.log(engine + ': Editor Text view and both Stylesheet editors expose the Tab/Ctrl+M description and leave on Ctrl+M then Tab.');
