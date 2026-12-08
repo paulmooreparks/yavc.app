@@ -39,6 +39,18 @@ const source = '# Review sample\n\nSecond paragraph with other words.\n';
                 await page.evaluate(() => pudlCommands.run('undo', null, document.querySelector('[data-applet]')));
                 assert.equal((await call('document')).text, source, engine + ': undo takes the comment back');
             }
+            phase = 'non-selection transaction does not poison seenSelection';
+            await page.locator('.ProseMirror p').click();
+            const afterMeta = await page.evaluate(text => {
+                const element = document.querySelector('.ProseMirror h1'), range = document.createRange(), selection = getSelection();
+                element.closest('.ProseMirror').focus();
+                range.setStart(element.firstChild, 0); range.setEnd(element.firstChild, 6);
+                selection.removeAllRanges(); selection.addRange(range);
+                // Dispatch a metadata-only transaction (suggestKey) before selectionchange is delivered.
+                yavcMdEditor._page.suggest(text, []);
+                return yavcMdEditor._page.selectionText();
+            }, source);
+            assert.equal(afterMeta, 'Review', engine + ': a metadata transaction before selectionchange must not hide the new browser selection');
             phase = 'table redraw keeps the editor selection';
             await call('view', { mode: 'text' });
             await call('set-text', { text: '# Table\n\n| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\nAfter table.\n' });
