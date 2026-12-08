@@ -44,3 +44,9 @@
 .pc-files-fill .fm-pathrow { padding: 0 var(--space-3); }
 .pc-files-fill > .split, .pc-files-fill .fm-shell { padding: 0 var(--space-2); }
 .pc-files-fill .fm-detail { padding-inline: var(--space-3); }
+
+/* === Errors ============================================================== */
+/* A failed operation's notice sits above the list, at its own height. */
+.pc-files .fm-shell > .yavc-notice { flex: none; margin: 0; }
+/* In a window Files fills, the shell's padding has no box to act on, so the notice is inset as the path row is. */
+.pc-files-fill .fm-shell > .yavc-notice { margin-inline: var(--space-3); }
