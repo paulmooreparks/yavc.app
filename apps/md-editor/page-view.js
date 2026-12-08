@@ -450,6 +450,8 @@ var schemaCache = null;
       return sync().then(close).catch(function (err) { on = true; if (view) view.setProps({ editable: function () { return !sourceStale && !frozen; } }); o.page.classList.add('page-view'); throw err; });
     }
     function close() {
+      pointerEntering = false;
+      focusWithoutGesture = false;
       if (view) { view.destroy(); view = null; }
       shown = null;
       o.changed();
@@ -506,6 +508,8 @@ var schemaCache = null;
         }
         shown = text;
         dirty = false;
+        pointerEntering = false;
+        focusWithoutGesture = false;
         updating(false);
         pristine = new WeakSet();
         view.state.doc.forEach(function (n) { pristine.add(n); });
@@ -546,6 +550,7 @@ var schemaCache = null;
       view.updateState(view.state.apply(tr));
       if (tr.scrolledIntoView) revealSelection();
       seenSelection = domSelection();
+      if (tr.docChanged || tr.selectionSet) focusWithoutGesture = false;
       /* The reader moved the selection (a click, an arrow key): the host maps it to the text. A selection the host itself mirrored is not told back. */
       if (tr.selectionSet && !tr.docChanged && !tr.getMeta('mirror') && o.selected) { o.selected(); }
       var edited = tr.docChanged && !tr.getMeta('fromText');
@@ -1267,7 +1272,11 @@ var schemaCache = null;
         /* A key is handled with the selection the browser has now. A caret moved by the browser's own key (End, an arrow, a click) reaches the
            state on a later selectionchange event, and a key that follows it at once, as a script sends them, found the old selection and
            typed or broke a line there (docs/backlog.md; syncSelection). This runs before every other key handler of the page. */
-        new PM.Plugin({ props: { handleKeyDown: function () { syncSelection(); return false; } } }),
+        new PM.Plugin({ props: { handleKeyDown: function (v, event) {
+          syncSelection();
+          if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') focusWithoutGesture = false;
+          return false;
+        } } }),
         listShortcuts(schema),
         taskBoxes(schema),
         footnoteNumbers(),
@@ -2450,6 +2459,11 @@ var schemaCache = null;
     function staleInput(event) { if (sourceStale) { event.preventDefault(); event.stopPropagation(); } }
     o.page.addEventListener('mousedown', staleInput, true);
     o.page.addEventListener('mousedown', rememberPointerSelection, true);
+    o.page.addEventListener('touchstart', rememberTouchSelection, true);
+    o.page.addEventListener('mouseup', clearPointerEntering, true);
+    o.page.addEventListener('touchend', clearPointerEntering, true);
+    o.page.addEventListener('focusin', handlePageFocusIn);
+    o.page.addEventListener('focusout', handlePageFocusOut);
     o.page.addEventListener('beforeinput', staleInput, true);
 
     /* ProseMirror takes the browser's selection into its state when the browser's selectionchange event comes, which is a task of its own
@@ -2457,8 +2471,11 @@ var schemaCache = null;
        time acts on the one before. So each entry of the API that reads or changes the selection first reads the browser's own selection
        (view.root.getSelection and posAtDOM, both documented) and, when it differs from the state's, makes it the state's. Only a text
        selection outside a table is replaced without a new pointer gesture. Inside a table the state remains authoritative after a redraw
-       (decision 160); a fresh pointer selection can be read only in the document and cell where that gesture began. */
-    var seenSelection = null, pointerSelection = null;
+       (decision 160); a fresh pointer selection can be read only in the document and cell where that gesture began. When focus returns
+       to the editor without a pointer gesture inside it (for example when a dialog closes), Firefox and WebKit can synthesize a collapsed
+       DOM selection at the start of the document before ProseMirror restores the state's selection; until a gesture or state update
+       follows, that focus-restoration selection is not read back into the state. */
+    var seenSelection = null, pointerSelection = null, pointerEntering = false, focusWithoutGesture = false, restoringFocus = false;
     /* A selection of table cells stays until the next gesture. The table plugin keeps it while the mouse is down, and when the browser reports
        its own selection after the button is up, ProseMirror built a text selection from that report. WebKit on the hosted runner reported a
        range inside the last cell a few milliseconds after mouseup, so a drag across four cells ended as a text selection inside one of them. When
@@ -2471,6 +2488,8 @@ var schemaCache = null;
         props: {
           handleDOMEvents: { mousedown: gesture, touchstart: gesture, keydown: gesture },
           createSelectionBetween: function (v, $anchor, $head) {
+            if (focusWithoutGesture && $anchor.pos === $head.pos &&
+                PM.TextSelection.between($anchor, $head).eq(PM.TextSelection.near(v.state.doc.resolve(0), 1))) return v.state.selection;
             var cells = v.state.selection;
             if (!(cells instanceof PM.CellSelection) || cellsGesture !== gestures) return null;
             function inside(pos) { var found = false; cells.forEachCell(function (node, at) { if (pos > at && pos < at + node.nodeSize) found = true; }); return found; }
@@ -2489,8 +2508,38 @@ var schemaCache = null;
       return element && element.closest('td, th');
     }
     function rememberPointerSelection(event) {
-      pointerSelection = !sourceStale && view && event.button === 0 && view.dom.contains(event.target)
+      var inside = !sourceStale && view && view.dom.contains(event.target);
+      if (inside) {
+        if (!view.hasFocus()) pointerEntering = true;
+        focusWithoutGesture = false;
+      }
+      pointerSelection = inside && event.button === 0
         ? { doc: view.state.doc, cell: selectionCell(event.target), target: event.target, node: view.state.selection instanceof PM.NodeSelection ? view.state.selection : null } : null;
+    }
+    function rememberTouchSelection(event) {
+      if (!sourceStale && view && view.dom.contains(event.target)) {
+        if (!view.hasFocus()) pointerEntering = true;
+        focusWithoutGesture = false;
+      }
+    }
+    function clearPointerEntering() { pointerEntering = false; }
+    function handlePageFocusIn(event) {
+      if (restoringFocus || !view || !view.dom.contains(event.target)) return;
+      var entered = pointerEntering;
+      pointerEntering = false;
+      if (event.target !== view.dom || entered) return;
+      focusWithoutGesture = true;
+      if (on && !sourceStale && !frozen && view.editable && view.hasFocus()) {
+        restoringFocus = true;
+        try { view.focus(); } finally { restoringFocus = false; }
+        seenSelection = domSelection();
+      }
+    }
+    function handlePageFocusOut(event) {
+      if (!view || !event.relatedTarget || !view.dom.contains(event.relatedTarget)) {
+        pointerEntering = false;
+        focusWithoutGesture = false;
+      }
     }
     function domSelection() {
       var dom = view && view.root && view.root.getSelection ? view.root.getSelection() : null;
@@ -2507,6 +2556,7 @@ var schemaCache = null;
       if (!(current instanceof PM.TextSelection) && !fromNode) return;
       var dom = domSelection();
       if (!dom || !view.dom.contains(dom.anchorNode) || !view.dom.contains(dom.focusNode)) return;
+      if (focusWithoutGesture && dom.anchorNode === dom.focusNode && dom.anchorOffset === dom.focusOffset) return;
       if (PM.isInTable(view.state) && (!pointerSelection || pointerSelection.doc !== view.state.doc ||
           selectionCell(dom.anchorNode) !== pointerSelection.cell || selectionCell(dom.focusNode) !== pointerSelection.cell)) return;
       /* The state's selection is the page's own unless the browser's has changed since the state last took or set it: a selection the page set
@@ -2817,6 +2867,11 @@ var schemaCache = null;
         o.scroll.removeEventListener('click', click, true);
         o.page.removeEventListener('mousedown', staleInput, true);
         o.page.removeEventListener('mousedown', rememberPointerSelection, true);
+        o.page.removeEventListener('touchstart', rememberTouchSelection, true);
+        o.page.removeEventListener('mouseup', clearPointerEntering, true);
+        o.page.removeEventListener('touchend', clearPointerEntering, true);
+        o.page.removeEventListener('focusin', handlePageFocusIn);
+        o.page.removeEventListener('focusout', handlePageFocusOut);
         o.page.removeEventListener('beforeinput', staleInput, true);
         if (view) { view.destroy(); view = null; }
       }
