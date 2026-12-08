@@ -655,6 +655,21 @@
             if (destroyed || current() !== owner) return;
             ++visual.gen;
             viewMode = 'text';
+            showTextPanes();
+        }
+        /* The text's panes as setView('text') shows them, without its question of the reader's place. Leaving a tab that had another view must
+           put these back, since a tab whose own view is Text asks for no setView, and the page's classes would otherwise keep the text's surface
+           hidden (the editor drawn as nothing after a switch from a Visual tab to a Text tab, 2026-12-08). */
+        function showTextPanes() {
+            root.classList.remove('ed-previewing', 'ed-visual-only', 'ed-document');
+            if (previewPages) { previewPages.destroy(); previewPages = null; }
+            clearPages();
+            root.classList.toggle('ed-reading', readsAsPreview());
+            showFormat('text');
+            el.pageBox.hidden = true;
+            closePageFind(false);
+            el.page.replaceChildren();
+            commandsChanged();
         }
 
         var activationQueue = Promise.resolve();
