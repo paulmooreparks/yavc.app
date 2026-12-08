@@ -14,6 +14,14 @@ Editor and Docs accept an optional `pudlHost.editing` capability, version 1. It 
 | `nonce` | A string of the characters a Content-Security-Policy nonce has (letters, digits, `+`, `/`, `_`, `=` and `-`, from 8 to 200 of them). Docs puts it on every `<style>` element it makes and gives it to CodeMirror, so that a host whose policy is `style-src 'self' 'nonce-...'` with no `'unsafe-inline'` can run it. Any other value is no nonce. See "A nonce". |
 | `spellcheck` | A boolean. When it is `false`, the applet sets the HTML `spellcheck` attribute to `false` on each area where a person types the text of a document. What a browser does with that attribute is the browser's business. Any other value, including `true`, a string or a missing member, changes nothing, so the setting can turn the attribute off and cannot turn anything on. |
 
+## A host that saves for itself
+
+When `pudlHost.editing.save` is `"host"`, the host reads the current document, writes it through its own service, then calls `yavc.docs/saved@1` with `{resource, revision, text}`. The resource and revision are the identifiers returned by the host's resource service after the save, and `text` is the exact text written. Docs reads the resource to verify that the revision and text match, without writing it. The host must publish the saved version through its resource reader before calling this action.
+
+Docs updates the open document's recovery baseline to that revision. If the current text equals the saved text, it is clean; if the person typed more while the host was saving, the newer text stays dirty against the new baseline. The result is `{modified}`. Docs calls the snapshot service's `changed()` so the next recovery record uses the new baseline. The action leaves the editing history and current text intact.
+
+The action refuses a different resource, a read-only document or instance, a host that does not save for itself, a revision or text that the resource service does not confirm, and text over the recovery limit of 10 Mi UTF-16 code units. A host with several instances must address the one that owns the document, as described under "Running an action on one instance" below.
+
 ## A read-only instance
 
 A host that shows a document and does not let anyone change it, such as a page of notes beside a form, sets `data-docs-mode="read"` on the applet's root element before it starts the applet. The attribute is read once, when the applet starts, and it holds for the life of that instance. Several read-only instances can be on one page with an editable one, and each shares the page's code and engine and keeps its own view, selection, find and place. A key acts only on the instance that has the focus.

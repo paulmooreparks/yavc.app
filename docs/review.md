@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## Host-owned saves and document messages, 2026-12-08
+
+Docs now acknowledges a host-owned save with the saved revision and text. It verifies the acknowledgement against the host resource service, updates recovery to the new revision, and retains any edits made while the host saved. The host settings also govern the name in save and conflict messages and omit Save As advice when file commands are unavailable. `test-docs-file-commands.cjs` covers acknowledgement, a newer edit surviving a restart, and the messages with names and file commands hidden. The new test failed on the original package and passed on the updated package in headless Chromium.
+
 ## Launcher Back navigation, 2026-12-03
 
 The launcher reload defect recorded on 28 November was already fixed by PUDL 0.112.2 and bundled with PUDL 0.113.0 in PR 320. The regions module now leaves Back and Forward navigation on pages without regions to the host's own history handler. The desktop has no regions, so closing About or returning from a launcher category keeps its open windows in place.

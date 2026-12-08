@@ -679,10 +679,11 @@
            another name, closed, or no longer in front. */
         var tabWarned = false;
         function staleReason(t) {
-            var keep = ' Use Save As to keep your text under another name.';
-            if (t.conflict === 'unavailable') return t.name + ' could not be read, so Save is unavailable until it can be.' + keep;
-            if (t.conflict === 'unknown') return 'This draft of ' + t.name + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
-            return t.name + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
+            var name = shownName(t, false), subject = name || 'This document';
+            var keep = fileCommandsOff ? '' : ' Use Save As to keep your text under another name.';
+            if (t.conflict === 'unavailable') return subject + ' could not be read, so Save is unavailable until it can be.' + keep;
+            if (t.conflict === 'unknown') return (name ? 'This draft of ' + name : 'This document') + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
+            return subject + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
         }
         function tabWarning(t) {
             var text = t && resources && t.conflict ? staleReason(t) : t && t.external ? 'This file was changed somewhere else since you opened it.' : '';
@@ -874,7 +875,7 @@
             if (resources) {
                 var accepted;
                 if (t.path === path && t.resource) {var currentFormat=sourceFormat(t);if(currentFormat.encoding!==format.encoding||currentFormat.bom!==format.bom)throw new Error('The source encoding changed before this queued save. Save again.');accepted = await resources.write(t.resource, text);}
-                else if (t.path === path && !t.fresh) throw new Error('The recovered draft has no matching revision. Use Save As to preserve a copy.');
+                else if (t.path === path && !t.fresh) throw new Error('The recovered draft has no matching revision.' + (fileCommandsOff ? '' : ' Use Save As to preserve a copy.'));
                 else accepted = await resources.create(path, text,format);
                 return acceptResource(t, accepted, text, ticket);
             }
@@ -927,7 +928,7 @@
             if (current() === t) view.dispatch({ effects: effects }); else t.state = t.state.update({ effects: effects }).state;
             await refreshAccess(t, !!syncError); if (destroyed || !tabs.includes(t)) return false;
             renderTabs(); announce(); keep();
-            if (current() === t) say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + t.name + (t.modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
+            if (current() === t) say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + (shownName(t, false) || 'this document') + (t.modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
             return true;
         }
         async function copyResource(t,requestedFormat) {
@@ -3025,7 +3026,7 @@
                 }),
                 cmd('save', 'Save', 'yavc-save', function () { return saveCommand(); }, { label: function () { var s = ready && hostCommands.standIn(); return s ? s.label : 'Save'; }, glyph: function () { var s = ready && hostCommands.standIn(); return s && s.glyph || 'yavc-save'; },
                     disabled: function () { var s = ready && hostCommands.standIn(); if (s) return s.disabled; var t = current(); return !ready || !t || t.readOnly || !resources || !t.path && !resources.canSaveAs() || t.fresh && !resources.canCreate() || !!(t.path && !t.resource && !t.fresh); },
-                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : 'This host cannot save this draft safely, or its recovered revision no longer matches. Use a supported Save As or download the source.'; } }),
+                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : 'This host cannot save this draft safely, or its recovered revision no longer matches.' + (fileCommandsOff ? '' : ' Use a supported Save As or download the source.'); } }),
                 cmd('save-as', 'Save As…', 'yavc-save-as', function () { return saveAs(); }, { label: function () { var t = current(); return t && t.readOnly ? 'Save a Copy…' : 'Save As…'; }, disabled: function () { return !ready || !current() || !!(resources && !resources.canSaveAs()); } }),
                 cmd('save-encoded-copy','Save Encoded Copy…','yavc-save-as',encodedCopy,{disabled:function(){return !ready||!current()||!resources||!resources.canSaveAs();}}),
                 cmd('import-docx','Import Word…','upload',function(){return importWord().catch(function(err){if(!destroyed&&!(err&&err.name==='AbortError'))say('The Word document could not be imported: '+((err&&err.message)||err),true);return false;});},{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
@@ -3528,7 +3529,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var i = docNo(input.index);
                 if (i !== active) { await activate(i); }
                 var t = tabs[i];
-                if (t.readOnly) { throw new Error('The document is read-only. Use Save As to create an editable copy.'); }
+                if (t.readOnly) { throw new Error('The document is read-only.' + (fileCommandsOff ? '' : ' Use Save As to create an editable copy.')); }
                 var path = input.path ? String(input.path) : t.path;
                 if (!path) { throw new Error('the document has no file yet; give a path such as ~/notes/a.md'); }
                 await writeTo(t, path, true);
@@ -3550,6 +3551,26 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         if (!isDocs) ['new-template@1','page-setup@1','header-footer@1','export@1','document-zoom@1','table@1'].forEach(function (id) {if(liveActions[id])liveActions[id]=async function () {throw new Error('This document action moved to yavc.docs/'+id+'. Open the saved document in Docs.');};});
         /* A place in the document, and printing, which a host asks for with an action since its own command may be gone (docs/editing-settings-contract.md). */
         if (isDocs) {
+            liveActions['saved@1'] = async function (input) {
+                docNo(); var t = current(), previous = t.resource;
+                if (!saveByHost || !resources) throw new Error('This action requires a resource host that saves the document itself.');
+                if (t.readOnly) throw new Error('The document is read-only.');
+                if (t.path !== input.resource) throw new Error('The saved resource is not the open document.');
+                if (input.text.length > window.yavcContentResources.maxText) throw new Error('The saved text exceeds the recovery limit.');
+                if (t.savePending) throw new Error('A document save is already in progress.');
+                // Read the host's acknowledged revision through the resource client. A caller cannot issue a writable resource snapshot.
+                var accepted = await resources.read(input.resource);
+                if (accepted.revision !== input.revision || accepted.text !== input.text) throw new Error('The host has not acknowledged this saved revision and text.');
+                if (!resources.canWrite(accepted)) throw new Error('The document is read-only.');
+                if (destroyed || current() !== t || t.resource !== previous || t.path !== input.resource) throw new Error('The open document or its saved revision changed.');
+                if (pageActive()) await visual.api.sync();
+                if (destroyed || current() !== t || t.resource !== previous || t.path !== input.resource || t.readOnly || t.savePending) throw new Error('The open document or its saved revision changed.');
+                t.resource = accepted; t.baseline = null; t.conflict = null; t.external = false; t.fresh = false; t.saveFailed = false;
+                t.format = sourceFormat(t); t.savedRaw = input.text; t.saved = normalizedSource(input.text);
+                t.modified = sourceModified(t);
+                tabWarning(t); renderTabs(); // renderTabs calls keep, which notifies the snapshot service.
+                return { output: { modified: t.modified } };
+            };
             liveActions['position@1'] = async function () { docNo(); return { output: { position: positionNow(), placeUsed: placeUsed } }; };
             /* Resolves when the workspace has no work put off (docs/settled-signal.md). It changes nothing, so a read-only instance has it too. */
             liveActions['settled@1'] = async function () { await settled(); return { output: {} }; };
@@ -3557,7 +3578,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         }
         /* A read-only instance has no action that changes the text, the file or the view, and a host that took the file commands away has none that does their work. */
         if (readMode) {
-            ['theme@1', 'new-template@1', 'header-footer@1', 'typography@1', 'page-setup@1', 'document-zoom@1', 'review-resolve@1', 'review-propose@1', 'move-section@1', 'table@1', 'format@1', 'define@1', 'open-file@1', 'new@1', 'set-text@1', 'insert@1', 'replace@1', 'save@1', 'close@1', 'view@1'].forEach(function (id) {
+            ['theme@1', 'new-template@1', 'header-footer@1', 'typography@1', 'page-setup@1', 'document-zoom@1', 'review-resolve@1', 'review-propose@1', 'move-section@1', 'table@1', 'format@1', 'define@1', 'open-file@1', 'new@1', 'set-text@1', 'insert@1', 'replace@1', 'save@1', 'saved@1', 'close@1', 'view@1'].forEach(function (id) {
                 if (liveActions[id]) { liveActions[id] = async function () { throw new Error('This Docs is a read-only instance, so it cannot ' + (id === 'view@1' ? 'change its view' : 'do that') + '.'); }; }
             });
         }
