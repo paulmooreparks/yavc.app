@@ -123,3 +123,4 @@ test-preview-wide-table.cjs
 test-config-watch.cjs
 test-language-session-end.cjs
 test-list-exit.cjs
+test-go-to-line-bar.cjs

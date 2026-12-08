@@ -512,7 +512,7 @@
                     /* CodeMirror's history keys include Ctrl+U, undo selection,
                        which would answer before the menu's Underline does. */
                     CM.keymap.of([].concat(
-                        [{key:'Mod-z',run:function(v){return sourceHistory.run('undo',v);}},{key:'Mod-y',run:function(v){return sourceHistory.run('redo',v);}},{key:'Mod-Shift-z',run:function(v){return sourceHistory.run('redo',v);}}],CM.closeBracketsKeymap, CM.defaultKeymap, CM.searchKeymap, CM.lintKeymap, [CM.indentWithTab])),
+                        [{key:'Mod-z',run:function(v){return sourceHistory.run('undo',v);}},{key:'Mod-y',run:function(v){return sourceHistory.run('redo',v);}},{key:'Mod-Shift-z',run:function(v){return sourceHistory.run('redo',v);}}],CM.closeBracketsKeymap, CM.defaultKeymap, [{key:'Mod-Alt-g',run:function(){goToLine();return true;}}], CM.searchKeymap.filter(function(k){return k.key!=='Mod-Alt-g';}), CM.lintKeymap, [CM.indentWithTab])),
                     window.yavcMdEditor.codeSearch(CM, keepQuery),
                     makeTheme(CM),
                     wrapComp.of(wrapOn&&!rawLongLine(raw) ? CM.EditorView.lineWrapping : []),
@@ -528,11 +528,12 @@
                     CM.EditorView.updateListener.of(function (u) {
                         if(u.docChanged&&u.startState.field(longLineField)!==u.state.field(longLineField))refreshWrap();
                         if(hostSuggestions&&tabs[active]===tab)hostSuggestions.update(u);
-                        if (u.docChanged && tabs[active] === tab) { markModified(tab); scheduleStyles(); scheduleOutline(); }
+                        if (u.docChanged && tabs[active] === tab) { markModified(tab); scheduleStyles(); scheduleOutline(); refreshGoLine(); }
                         /* In Split, the page follows the text. */
                         if (u.docChanged && tabs[active] === tab && !visual.fromVisual) { textChangedForPage(); }
                         /* The paragraph style shows the line the cursor is on. */
                         if (u.selectionSet || u.docChanged) { showPos(); showCount(); commandsChanged(); }
+                        if (CM.searchPanelOpen(u.state) && !CM.searchPanelOpen(u.startState)) { closeGoLine(false); }
                         /* In Split, the page shows where the text's caret is. */
                         if (u.selectionSet && !u.docChanged && tabs[active] === tab && mirror.text === null) { mirrorToPage(); }
                         if (tabs[active] === tab && (u.selectionSet || u.docChanged ||
@@ -664,6 +665,7 @@
         }
         async function activateNow(i) {
             var prev = current(), switching = i !== active;
+            if (switching) { closeGoLine(false); }
             /* Each tab keeps its own view. The page belongs to the file it
                was made for, so the one coming to the front makes its own. */
             if (switching && viewMode !== 'text') { await leaveDocument(); if (destroyed) return; }
@@ -1877,6 +1879,7 @@
             var t = current();
             mode = resolvedView(t, mode);
             viewMode = mode;
+            if (mode !== 'text' && mode !== 'split') { closeGoLine(false); }
             if (t) t.view = mode;
             commandsChanged();
             root.classList.toggle('ed-previewing', mode !== 'text');
@@ -2305,6 +2308,7 @@
         }
         if (readMode) { root.addEventListener('keydown', onReadKey); root.addEventListener('click', onReadLink); }
         function openFind() {
+            closeGoLine(false);
             if (readMode) { openReadFind(); return; }
             if (formatsThePage() && pageActive()) { openPageFind(); return; }
             if (!view) { return; }
@@ -2878,14 +2882,71 @@
             'key-bindings': editKeys
         };
 
+        var goLineBar = null;
+        function closeGoLine(back) {
+            if (goLineBar) { goLineBar.hidden = true; }
+            if (back && view) { view.focus(); }
+        }
+        function refreshGoLine() {
+            if (!goLineBar || goLineBar.hidden || !view) { return; }
+            goLineBar.querySelector('[data-go-line="range"]').textContent = 'of ' + view.state.doc.lines;
+            var notice = goLineBar.querySelector('[data-go-line="error"]');
+            if (!notice.hidden) { notice.querySelector('.notice-body').textContent = 'Enter a line number from 1 to ' + view.state.doc.lines + '.'; }
+        }
+        function showGoLine() {
+            if (!view) { return; }
+            CM.closeSearchPanel(view);
+            if (!goLineBar) {
+                var id = 'go-line-' + n;
+                goLineBar = document.createElement('div');
+                goLineBar.className = 'ed-find ed-go-line';
+                goLineBar.setAttribute('role', 'region');
+                goLineBar.setAttribute('aria-label', 'Go to Line');
+                goLineBar.innerHTML = '<form class="ed-go-line-row" novalidate>' +
+                    '<label for="' + id + '">Line</label><span class="number-field"><input type="number" step="any" class="form-input" id="' + id + '" aria-describedby="' + id + '-range ' + id + '-error"></span>' +
+                    '<span class="ed-go-line-range" data-go-line="range" id="' + id + '-range"></span>' +
+                    '<button type="submit" class="btn btn-sm">Go</button><button type="button" class="icon-btn ed-find-close" data-go-line="close" aria-label="Close Go to Line" title="Close (Escape)">' + window.yavcUtil.glyph('close') + '</button></form>' +
+                    '<div class="notice danger" data-go-line="error" role="alert" id="' + id + '-error" hidden><div class="notice-content"><p class="notice-body"></p></div></div>';
+                el.surface.prepend(goLineBar);
+                if (window.pudlFields) { window.pudlFields.enhance(goLineBar); }
+                var number = goLineBar.querySelector('input[type="number"]'), notice = goLineBar.querySelector('[data-go-line="error"]');
+                function field() { return goLineBar.querySelector('[role="spinbutton"]') || number; }
+                function problem(on) {
+                    notice.hidden = !on;
+                    if (on) { number.setAttribute('aria-invalid', 'true'); refreshGoLine(); }
+                    else { number.removeAttribute('aria-invalid'); notice.querySelector('.notice-body').textContent = ''; }
+                }
+                goLineBar.addEventListener('input', function (e) { if (e.target === number || e.target === field()) { problem(false); } });
+                goLineBar.querySelector('form').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var line = Number(number.value), invalid = field().getAttribute('aria-invalid') === 'true' && number.getAttribute('aria-invalid') !== 'true';
+                    if (invalid || !Number.isInteger(line) || line < 1 || line > view.state.doc.lines) { problem(true); field().focus(); return; }
+                    view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
+                    closeGoLine(true);
+                });
+                goLineBar.querySelector('[data-go-line="close"]').addEventListener('click', function () { closeGoLine(true); });
+                goLineBar.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGoLine(true); }
+                });
+            }
+            var input = goLineBar.querySelector('input[type="number"]');
+            input.removeAttribute('aria-invalid');
+            var error = goLineBar.querySelector('[data-go-line="error"]');
+            error.hidden = true; error.querySelector('.notice-body').textContent = '';
+            input.value = String(view.state.doc.lineAt(view.state.selection.main.head).number);
+            if (window.pudlFields) { window.pudlFields.refresh(input); }
+            goLineBar.hidden = false;
+            refreshGoLine();
+            var visible = goLineBar.querySelector('[role="spinbutton"]') || input;
+            visible.focus(); if (visible.type === 'text') { visible.select(); }
+        }
         async function goToLine() {
             var tab = current();
             if (pageActive()) { await visual.api.sync(); }
             if (destroyed || current() !== tab) { return; }
             if (viewMode !== 'text' && viewMode !== 'split') { await setView('split'); }
             if (destroyed || current() !== tab) { return; }
-            var binding = CM.searchKeymap.find(function (key) { return key.key === 'Mod-Alt-g'; });
-            if (binding) { binding.run(view); }
+            showGoLine();
         }
 
         /* The bindings in force: the Editor's own, with the settings file's
