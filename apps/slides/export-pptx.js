@@ -309,8 +309,10 @@
             for (var p = 0; p < pics.length; p++) {
                 var pic = pics[p], img = await imageData(pic.src);
                 if (!img) { slide.addText([{ text: pic.alt || pic.src }], { x: box.x, y: y, w: box.w, h: each, fontSize: 14, italic: true, color: theme.muted, fontFace: FONT, align: 'center', valign: 'middle' }); y += each; continue; }
-                var f = fit(img.w || 4, img.h || 3, box.w, each - 0.1);
-                slide.addImage({ data: img.data, x: box.x + (box.w - f.w) / 2, y: y + 0.05, w: f.w, h: f.h });
+                /* The picture keeps what it shows as its description, and its caption as a line of text under it, as the slide and the PDF show it. */
+                var capH = pic.caption ? Math.min(0.45, Math.max(0.25, each * 0.2)) : 0, f = fit(img.w || 4, img.h || 3, box.w, each - 0.1 - capH);
+                slide.addImage({ data: img.data, x: box.x + (box.w - f.w) / 2, y: y + 0.05, w: f.w, h: f.h, altText: pic.alt || pic.caption || '' });
+                if (pic.caption) { slide.addText([{ text: pic.caption }], { x: box.x, y: y + 0.05 + f.h, w: box.w, h: capH, fontSize: Math.max(10, size - 8), italic: true, color: theme.muted, fontFace: FONT, align: 'center', valign: 'top' }); }
                 y += each;
             }
         }
