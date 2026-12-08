@@ -18,6 +18,8 @@ Editor and Docs accept an optional `pudlHost.editing` capability, version 1. It 
 
 When `pudlHost.editing.save` is `"host"`, the host reads the current document, writes it through its own service, then calls `yavc.docs/saved@1` with `{resource, revision, text}`. The resource and revision are the identifiers returned by the host's resource service after the save, and `text` is the exact text written. Docs reads the resource to verify that the revision and text match, without writing it. The host must publish the saved version through its resource reader before calling this action.
 
+The `yavc.docs/document@1` action returns text with LF line endings. A host that must preserve the file's original line endings should save through Docs or restore the line endings itself before writing.
+
 Docs updates the open document's recovery baseline to that revision. If the current text equals the saved text, it is clean; if the person typed more while the host was saving, the newer text stays dirty against the new baseline. The result is `{modified}`. Docs calls the snapshot service's `changed()` so the next recovery record uses the new baseline. The action leaves the editing history and current text intact.
 
 The action refuses a different resource, a read-only document or instance, a host that does not save for itself, a revision or text that the resource service does not confirm, and text over the recovery limit of 10 Mi UTF-16 code units. A host with several instances must address the one that owns the document, as described under "Running an action on one instance" below.
