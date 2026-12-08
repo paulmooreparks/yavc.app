@@ -36,6 +36,8 @@ Cause found on 2026-11-28. On 2026-11-29 Paul chose to keep the header and leave
 
 ## Tests
 
+- **A click on a Diagrams connection in `test-content-dialogs.cjs` sometimes selects nothing.** It failed once in 107 rounds of the hosted Chromium stress run [48037695048](https://github.com/paulmooreparks/yavc.app/actions/runs/48037695048) (round 24), on the branch of pull request 378, which has the busy mark from pull request 358 and the layer refit. The log says only that one click on the connection's hit path did not select it, after the test had checked that the path was topmost at the point it clicked. A redraw on resize and the theme redraw are ruled out. The test now records the pointer events on the drawing and, when a pick fails, prints them with the layer, the picture, the selection and the modes that can take a click. A second hour of stress with the diagnostics, run [48051399377](https://github.com/paulmooreparks/yavc.app/actions/runs/48051399377), passed all 108 rounds, so it has failed once in 215 rounds. The test keeps running in every browser, so that the next failure, on a pull request or in a stress run, prints its own evidence and names the cause. Owner: Games Development, 2026-12-08.
+
 - `test-canvas.cjs`, which is not in the site test list, timed out on 2026-12-08 at line 124 in Chromium, waiting for the connector's End Head picker glyph to change to Many. It did not reach its export assertions. The original log is `yavc.app-builder-diagrams-review/.local/current-export-canvas-correct-host/test-builder-canvas-render-probe.cjs.log`.
 
 
