@@ -8,9 +8,6 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 - **An undo in the page view sometimes takes back nothing.** In one of 60 WebKit runs of `test-docs-draft-notification.cjs` at 14 runs at once, after typing 12345678 into the page without a `take()` and pressing Ctrl+Z, the text still had 12345678. Not traced; it was seen once with the fix of decision 159 and before it was not told apart from the failures that fix removed. On 2026-11-14 I ran a copy of the test that read the text again two seconds after a result with nothing undone, 42 times in WebKit with 14 at once, on a build from before the settled-text read of #234, and it never showed the fault. The likeliest cause is that the first read came before the page's undo had reached the text, which #234 now waits for, so this stays open only until the test has run a few hundred times on main without it; if it shows again, the next step is to log the page's transactions and the Editor's history in the run that does it. Found by Yavc.App Builder on 2026-11-14.
 
-- **Existing pictures and inline status labels have no keyboard route to their edit forms in Visual.** A keyboard reader can insert either from the slash menu and select the existing source node with the arrows, but Tab skips it, Shift+F10 shows only the general editing menu, and Enter on a selected picture does not open its change form. The source-block and inline node views edit on mousedown. Provide a keyboard action on the selected node. Found in the Docs keyboard review on 2026-12-08.
-- **The source editors do not explain their keyboard escape from indentation.** Text and the Document Stylesheet and Edit Shared Stylesheet forms use Tab and Shift+Tab for indentation. Ctrl+M toggles CodeMirror's Tab-focus mode, allowing the reader to move to the next control. Escape then Tab did not leave Text in the review. Show the Ctrl+M route where readers can find it. Found in the Docs keyboard review on 2026-12-08.
-
 ## Docs in another host's page
 
 - **The PFO editing settings and side-by-side notes do not have one test fixture.** The Docs-only profile, host file-command and naming settings, spellcheck, host menus, nonce policy and read-only instances alongside an editable one are tested separately. No existing fixture combines `save: "docs"`, `fileCommands: false`, `documentName: false`, `spellcheck: false`, `menus: "host"`, a nonce and a read-only note alongside the editable note. Found in the PFO note review on 2026-12-08.
@@ -18,15 +15,9 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 ## Other applets
 
-- **The Editor's Go to Line is CodeMirror's stock panel, not a PUDL control.** Edit, Go to Line opens `cm-goto-line`: a monospace "Go to line:" label, a lowercase "go" button and a bare "×" labelled "close", in the browser's own styles. The Find bar beside it is the Editor's own PUDL panel (`ed-find`). This is a PUDL gap and needs a mockup before any change. Found in Games Development's Editor review on 2026-12-08.
-- **Feature request: the Editor's indent unit does not follow the file.** In a JavaScript file indented with four spaces, Tab and Shift+Tab move a line by two, the Editor's fixed unit. Detecting the unit from the file, or offering it as a setting, would keep a file's own style. Found in the same review.
-
 
 ## Slides
 
-- **PowerPoint omits a picture's caption and alternative text.** Insert a picture with a Caption and What It Shows in Slides, then download as PowerPoint. The picture is present, but its caption is absent from the slide XML and its description is `preencoded.png` instead of the entered text. The PDF still shows the caption. Found in a working review on 2026-12-08.
-- **The Picture dialog has no Browse button.** In the Visual view, choose Insert, Other, Picture. The address field accepts a typed URL, but the dialog offers no file picker even on a host with a file service. Found in a working review on 2026-12-08.
-- **A slide thumbnail retains its old accessible name after a title edit.** Change a heading in Text or Visual. The filmstrip thumbnail draws the new heading, but its `aria-label` retains the old title even after the edit settles. Adding or moving a slide rebuilds the filmstrip and fixes the name. Found in a working review on 2026-12-08.
 
 ## Diagrams
 
