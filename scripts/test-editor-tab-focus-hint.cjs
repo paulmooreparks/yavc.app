@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), pw = require('playwright');
 const port = process.env.YAVC_CHROME_TEST_PORT || '8466';
 const toggleKey = process.platform === 'darwin' ? 'Shift+Alt+m' : 'Control+m';
 
-async function checkHintAndEscape(page, cmSelector, label) {
+async function checkHintAndEscape(page, cmSelector, label, leaveKey = 'Tab') {
     const cm = page.locator(cmSelector);
     await cm.waitFor({ state: 'visible' });
     await cm.click();
@@ -21,13 +21,13 @@ async function checkHintAndEscape(page, cmSelector, label) {
     }, cmSelector);
     assert.ok(info.texts.some(t => /Tab indents/.test(t.text) && /Ctrl\+M/.test(t.text) && t.hiddenClass), label + ': accessible description explains Tab and Ctrl+M: ' + JSON.stringify(info));
     await page.keyboard.press(toggleKey);
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(leaveKey);
     const stillInside = await page.evaluate(sel => {
         const content = document.querySelector(sel);
         const editor = content && content.closest('.cm-editor');
         return !!(editor && editor.contains(document.activeElement));
     }, cmSelector);
-    assert.equal(stillInside, false, label + ': Ctrl+M then Tab leaves the editor');
+    assert.equal(stillInside, false, label + ': Ctrl+M then ' + leaveKey + ' leaves the editor');
 }
 
 (async () => {
@@ -47,8 +47,13 @@ async function checkHintAndEscape(page, cmSelector, label) {
             await callEd('new', { path: '~/tab-focus-check.txt', text: 'plain line\n' });
             await page.locator('.cm-line').first().click();
             await page.keyboard.press('Tab');
-            assert.match((await callEd('document')).ok.text, /^\s+plain line/, engine + ' editor: Tab indents before Ctrl+M');
-            await checkHintAndEscape(page, '.ed-surface .cm-content', engine + ' Editor Text view');
+            const indented = (await callEd('document')).ok.text;
+            assert.match(indented, /^\s+plain line/, engine + ' editor: Tab indents before Ctrl+M');
+            // On /applet/editor the editor is the last focusable element in the document;
+            // in headless Firefox forward Tab does not wrap back into the document, so
+            // Shift+Tab verifies focus leaves the editor to the preceding control without outdenting.
+            await checkHintAndEscape(page, '.ed-surface .cm-content', engine + ' Editor Text view', 'Shift+Tab');
+            assert.equal((await callEd('document')).ok.text, indented, engine + ' editor: Ctrl+M then Shift+Tab does not change text');
 
             // 2. Document Stylesheet and Shared Stylesheet editors in Docs.
             await page.goto(`http://localhost:${port}/applet/docs`);

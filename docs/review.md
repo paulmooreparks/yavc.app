@@ -1,5 +1,9 @@
 # Stem-to-stern review, November 2026
 
+## Firefox Tab escape check in test-editor-tab-focus-hint.cjs, 2026-12-09
+
+`test-editor-tab-focus-hint.cjs` failed in Firefox at line 30 (`run 48155120484`) because on `/applet/editor` CodeMirror's `.cm-content` is the last focusable element in the document. After `Ctrl+M`, CodeMirror released `Tab` (`defaultPrevented` was `false` and the text was not indented), but headless Firefox does not wrap forward `Tab` from the last focusable element back into the document, leaving `document.activeElement` on `.cm-content`. The test now uses `Shift+Tab` in Editor Text view (moving to the preceding control without outdenting) and keeps forward `Tab` in both Stylesheet dialogs where buttons follow the editor.
+
 ## Stylesheet dialog close and shared-stylesheet readiness race, 2026-12-09
 
 On v0.2.134, `test-editor-tab-focus-hint.cjs` failed 9 of 170 Chromium rounds (run 48169167369) and once in run 48165651197 at line 69, where opening Shared Stylesheet right after closing Document Stylesheet with Escape timed out waiting for `.md-style-dialog .cm-content`. `refreshStyles()` in `apps/text-workspace/workspace.js` cleared `currentSharedStyle` for a new document and waited for `K.pages()` before setting it from front matter, and `editStyles(false)` unconditionally called `refreshStyles(true)` even on Escape or Cancel, aborting any in-flight `refreshStyles()` before `currentSharedStyle` was populated so `shared-stylesheet` stayed disabled. `refreshStyles()` now updates `currentSharedStyle` (and notifies `commandsChanged()`) before awaiting `K.pages()`, and `editStyles()` updates `currentSharedStyle` from the loaded document and refreshes styles on close only when saved. `test-editor-tab-focus-hint.cjs` also awaits `settled` after `new@1`, waits for `detached` instead of `hidden` after Escape so the closed `<dialog>` is removed before the next lookup, and asserts that each command is enabled.
