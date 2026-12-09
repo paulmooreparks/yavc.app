@@ -10,8 +10,6 @@ This page lists the defects and gaps the yavc.app team has found and not yet fix
 
 ## Docs in another host's page
 
-- **The PFO editing settings and side-by-side notes do not have one test fixture.** The Docs-only profile, host file-command and naming settings, spellcheck, host menus, nonce policy and read-only instances alongside an editable one are tested separately. No existing fixture combines `save: "docs"`, `fileCommands: false`, `documentName: false`, `spellcheck: false`, `menus: "host"`, a nonce and a read-only note alongside the editable note. Found in the PFO note review on 2026-12-08.
-
 
 ## Other applets
 
