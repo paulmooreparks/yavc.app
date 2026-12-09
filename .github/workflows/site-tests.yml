@@ -184,7 +184,7 @@ jobs:
           PACKAGE_LOGS: ${{ runner.temp }}/yavc-package-test-logs
           PACKAGE_RESULTS: ${{ runner.temp }}/yavc-package-test-logs/docs.results.json
           PACKAGE_PROFILE: docs
-        run: node scripts/run-package-tests.mjs "$RUNNER_TEMP/docs-package" test-docs-profile.cjs
+        run: node scripts/run-package-tests.mjs "$RUNNER_TEMP/docs-package" test-docs-profile.cjs test-docs-pfo-combined.cjs
       - name: Logs of the tests
         if: always()
         uses: actions/upload-artifact@v4

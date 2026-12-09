@@ -23,7 +23,7 @@ for (const line of readFileSync(join(root, 'scripts/package-tests.txt'), 'utf8')
         expected.set(id, 0);
     }
 }
-for (const engine of engines) { expected.set(key({ profile: 'docs', test: 'test-docs-profile.cjs', engine }), 0); }
+for (const test of ['test-docs-profile.cjs', 'test-docs-pfo-combined.cjs']) { for (const engine of engines) { expected.set(key({ profile: 'docs', test, engine }), 0); } }
 const failures = [];
 let files = 0;
 function visit(dir) {
