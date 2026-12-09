@@ -240,6 +240,24 @@ rules.push({ id: 'applet-version-bump', needsSince: true, run() {
     const now = JSON.parse(readFileSync(join(ROOT, d, 'applet.json'), 'utf8')).version;
     if (was && was === now) report('applet-version-bump', d + '/applet.json', null, `${d} changed since ${since} but its version is still ${now}`);
   }
+  // A shared folder under apps has no applet.json of its own; it ships inside every applet that loads it, directly or through another
+  // shared folder. PR 386 changed apps/text-workspace without a Docs or Editor version, and the rule above did not see it.
+  const hasApplet = (n) => { try { return statSync(join(ROOT, 'apps', n, 'applet.json')).isFile(); } catch { return false; } };
+  const names = readdirSync(join(ROOT, 'apps'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  const shared = names.filter((n) => !hasApplet(n));
+  const loads = new Map(names.map((n) => {
+    const text = readdirSync(join(ROOT, 'apps', n)).filter((f) => /\.(?:js|mjs|json|html)$/.test(f)).map((f) => readFileSync(join(ROOT, 'apps', n, f), 'utf8')).join('\n');
+    return [n, shared.filter((s) => s !== n && new RegExp(`[/'"\`]${s}/`).test(text))];
+  }));
+  const users = (s, seen = new Set()) => names.filter((n) => loads.get(n).includes(s) && !seen.has(n) && seen.add(n)).flatMap((n) => hasApplet(n) ? [n] : users(n, seen));
+  for (const s of new Set(changed.map((f) => f.split('/')[1]).filter((n) => shared.includes(n)))) {
+    for (const a of new Set(users(s))) {
+      const d = 'apps/' + a;
+      const was = (() => { try { return JSON.parse(execFileSync('git', ['show', `${since}:${d}/applet.json`], { cwd: ROOT, encoding: 'utf8', windowsHide: true })).version; } catch { return null; } })();
+      const now = JSON.parse(readFileSync(join(ROOT, d, 'applet.json'), 'utf8')).version;
+      if (was && was === now) report('applet-version-bump', d + '/applet.json', null, `apps/${s} changed since ${since}, and ${a} loads it, but ${a}'s version is still ${now}`);
+    }
+  }
 } });
 
 // A PUDL component that needs its script works only if the layout loads
