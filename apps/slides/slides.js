@@ -26,7 +26,7 @@
     var KIT = new URL('../md-editor/', SELF_SRC).href;
     function kit() {
         if (window.yavcMdEditor) { return Promise.resolve(window.yavcMdEditor); }
-        return loadScript(window.yavcUtil.versioned(KIT + 'kit.js')).then(function () { return window.yavcMdEditor; });
+        return loadScript(window.yavcUtil.versioned(KIT + 'kit.js')).then(function () { return window.yavcMdEditor.words().then(function () { return window.yavcMdEditor; }); });
     }
     var LAYOUTS = [['content', 'Content'], ['title', 'Title'], ['section', 'Section'], ['two-column', 'Two Columns'], ['image', 'Picture'], ['quote', 'Quote'], ['blank', 'Blank']];
     var THEMES = [['plain', 'Plain, the Site\'s Own'], ['paper', 'Paper'], ['midnight', 'Midnight']];

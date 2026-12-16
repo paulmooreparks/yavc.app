@@ -14,6 +14,10 @@
 (function () {
   'use strict';
 
+  /* The words a person reads come from the shared translator (content-kit/i18n.js),
+     looked up when they are used, never when this file loads. */
+  function T(key, vars) { return window.yavcI18n.t(key, vars); }
+
   /* The editor's files sit beside this one. */
   var BASE = ((document.currentScript && document.currentScript.src) || '').split('?')[0].replace(/[^/]*$/, '');
   var pmReady = null;
@@ -26,7 +30,7 @@
       // script, so it is never drawn while the page waits for them.
       var U = window.yavcUtil, files = BASE + 'vendor/prosemirror-1.42/';
       pmReady = Promise.all([U.loadStyle(files + 'prosemirror.css'), U.loadStyle(files + 'gapcursor.css'), U.loadScript(files + 'prosemirror.js?v=2')])
-        .then(function () { return window.PM; }, function () { pmReady = null; throw new Error('The page editor could not be loaded.'); });
+        .then(function () { return window.PM; }, function () { pmReady = null; throw new Error(T('pageview.error.editorLoad')); });
     }
     return pmReady;
   }
@@ -34,11 +38,20 @@
   /* The blocks Page view inserts: from the Edit menu's Insert row, from the
      / menu on an empty line, and, in Text and Split, as their Markdown. The
      placeholder is selected after inserting, to be typed over. */
-  var PLACEHOLDER = 'Type here.';
+  function placeholderText() { return T('pageview.placeholder'); }
+  /* An entry's label and search words are read when the menu is drawn, so
+     they follow the translator; the ids are what the code goes by. */
+  function worded(id, key, extra) {
+    var item = { id: id, get label() { return T('pageview.' + key + '.label'); }, get words() { return T('pageview.' + key + '.words'); } };
+    return Object.defineProperties(item, extra || {});
+  }
   var INSERTS = [
-    { id: 'insert-checklist', label: 'Checklist', words: 'checklist task checkbox todo', markdown: '- [ ] ' + PLACEHOLDER },
-    { id: 'insert-table', label: 'Table', words: 'table grid rows columns', markdown: '| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| | | |\n| | | |' },
-    { id: 'insert-code', label: 'Code Block', words: 'code block snippet', markdown: '```\ncode\n```' }
+    worded('insert-checklist', 'insert.checklist', { markdown: { enumerable: true, get: function () { return '- [ ] ' + placeholderText(); } } }),
+    worded('insert-table', 'insert.table', { markdown: { enumerable: true, get: function () {
+      var h = [1, 2, 3].map(function (n) { return T('pageview.insert.tableHeading', { n: n }); });
+      return '| ' + h.join(' | ') + ' |\n| --- | --- | --- |\n| | | |\n| | | |';
+    } } }),
+    worded('insert-code', 'insert.code', { markdown: { enumerable: true, get: function () { return '```\n' + T('pageview.insert.codeSample') + '\n```'; } } })
   ];
   function insertOf(id) { return INSERTS.find(function (i) { return i.id === id; }); }
 
@@ -117,7 +130,7 @@ var schemaCache = null;
       }
     });
     var label = parts.join(' ').replace(/\s+/g, ' ').trim();
-    return (node.attrs.checked ? 'Done: ' : 'Not Done: ') + (label || 'Empty checklist item');
+    return T(node.attrs.checked ? 'pageview.task.done' : 'pageview.task.notDone', { label: label || T('pageview.task.empty') });
   }
   function schemaOf(PM) {
     if (schemaCache) return schemaCache;
@@ -266,7 +279,7 @@ var schemaCache = null;
         footnote_ref: { group: 'inline', inline: true, atom: true, selectable: true,
           attrs: { label: { default: '' }, number: { default: -1 } },
           parseDOM: [{ tag: 'sup.doc-footnote-ref[data-footnote-ref]', priority:60, getAttrs: function (d) { return { label: d.getAttribute('data-footnote-ref'), number: Number(d.getAttribute('data-footnote-number')) || -1 }; } }],
-          toDOM: function (n) { var label = n.attrs.number > 0 ? String(n.attrs.number) : '?'; return ['sup', { class: 'doc-footnote-ref', 'data-footnote-ref': n.attrs.label, 'data-footnote-number': n.attrs.number, contenteditable: 'false' }, ['a', { 'aria-label': 'Footnote ' + label }, label]]; } },
+          toDOM: function (n) { var label = n.attrs.number > 0 ? String(n.attrs.number) : '?'; return ['sup', { class: 'doc-footnote-ref', 'data-footnote-ref': n.attrs.label, 'data-footnote-number': n.attrs.number, contenteditable: 'false' }, ['a', { 'aria-label': T('pageview.footnote.ref', { label: label }) }, label]]; } },
         critic: { group:'inline',inline:true,atom:true,selectable:true,
           attrs:{src:{default:''},kind:{default:''},html:{default:''},cellSafe:{default:false}},
           parseDOM:[{tag:'span.critic[data-critic-raw]',priority:60,getAttrs:criticAttrs}],
@@ -282,7 +295,7 @@ var schemaCache = null;
             var span = document.createElement('span');
             span.className = 'pm-raw-inline';
             span.setAttribute('data-xml', n.attrs.xml);
-            span.setAttribute('data-tooltip', 'Markup kept as it was written');
+            span.setAttribute('data-tooltip', T('pageview.markup.kept'));
             span.appendChild(window.yavcHTML.fragment(n.attrs.xml));
             if (!span.textContent.trim()) span.textContent = n.attrs.xml;
             return span;
@@ -296,7 +309,7 @@ var schemaCache = null;
       marks: {
         no_export: {
           parseDOM: [{ tag: 'span.sc-no-export[data-export="omit"]' }],
-          toDOM: function () { return ['span', { class: 'sc-no-export', 'data-export': 'omit', title: 'Not exported', role: 'note', 'aria-label': 'Not exported' }, 0]; } },
+          toDOM: function () { return ['span', { class: 'sc-no-export', 'data-export': 'omit', title: T('pageview.notExported'), role: 'note', 'aria-label': T('pageview.notExported') }, 0]; } },
         // Words inside a span shortcode the host application draws: the
         // shortcode's name and its opening as it is written. One span may
         // be inside another, and words typed at its end are outside it.
@@ -495,7 +508,7 @@ var schemaCache = null;
             transformPastedHTML: function (html) { return window.yavcHTML.clean(html); },
             transformPasted: safeReviewPaste,
             dispatchTransaction: dispatch,
-            attributes: Object.assign({ 'aria-label': 'The Document, as Its Page', role: 'textbox', 'aria-multiline': 'true' }, o.spellcheck === false ? { spellcheck: 'false' } : {})
+            attributes: Object.assign({ 'aria-label': T('pageview.document.label'), role: 'textbox', 'aria-multiline': 'true' }, o.spellcheck === false ? { spellcheck: 'false' } : {})
           });
           /* A composition that is about to begin starts from a page already written
              into the text, so that a host asking for the draft while it lasts gets the
@@ -521,7 +534,7 @@ var schemaCache = null;
         else o.scroll.scrollTop = top;
         o.changed();
       }).catch(function (err) {
-        if (ticket === loading) o.failed('The page could not be built, so it is drawn from the text until Visual is chosen again: ' + String(err && err.message || err));
+        if (ticket === loading) o.failed(T('pageview.error.buildFailed', { reason: String(err && err.message || err) }));
       });
     }
 
@@ -626,7 +639,7 @@ var schemaCache = null;
         if(!value.childCount)return value;var content=[];value.forEach(function(child){content.push(node(child,cell));});return value.copy(PM.Fragment.from(content));
       }
       var content=[];slice.content.forEach(function(value){content.push(node(value,!!view&&inCell(view.state)));});
-      if(literal)o.say('This review annotation was pasted as literal text because it cannot fit the table cell safely.',true);
+      if(literal)o.say(T('pageview.notice.reviewLiteral'),true);
       return new PM.Slice(PM.Fragment.from(content),slice.openStart,slice.openEnd);
     }
     function blocksOnly(fragment) {
@@ -648,7 +661,7 @@ var schemaCache = null;
     function pasteMarkdown(text) {
       var target = view, before = view && view.state.doc, selection = view && view.state.selection;
       return Promise.resolve(o.blocksOf(text.replace(/\r\n/g, '\n'))).then(function (json) {
-        if (!view || view !== target || !on || view.state.doc !== before || !view.state.selection.eq(selection)) { o.say('The page or selection changed before Paste completed. Paste again.', true); return; }
+        if (!view || view !== target || !on || view.state.doc !== before || !view.state.selection.eq(selection)) { o.say(T('pageview.notice.pasteChanged'), true); return; }
         var nodes = (json || []).map(function (j) { return view.state.schema.nodeFromJSON(j); });
         if (!nodes.length) return;
         var one = nodes.length === 1 && nodes[0].type.name === 'paragraph';
@@ -700,7 +713,7 @@ var schemaCache = null;
     }
     /* Puts text the page was converted to into the Editor's text, as sync and flush both do. */
     function place(text, original) {
-      if (o.text() !== original || shown !== original) throw new Error('The source changed while the page was being saved. The page draft was retained; copy it before reloading.');
+      if (o.text() !== original || shown !== original) throw new Error(T('pageview.error.sourceChanged'));
       shown = text;
       o.setText(text, false, !!(batchFirst && batchLinked && !batchBroke));
       placedEdit = lastEdit; batchFirst = 0; batchBroke = false; batchLinked = false;
@@ -901,16 +914,16 @@ var schemaCache = null;
         head.className = 'pm-sugg-head';
         var who = document.createElement('span');
         who.className = 'pm-sugg-who';
-        who.textContent = 'Suggested by ' + (s.author || 'an agent') + (s.edited ? ', edited by you' : '') + (s.reason ? ': ' + s.reason : '');
+        who.textContent = T('pageview.suggestion.by', { author: s.author || T('pageview.suggestion.anAgent'), edited: s.edited ? 'yes' : 'no', hasReason: s.reason ? 'yes' : 'no', reason: s.reason || '' });
         head.appendChild(who);
         var buttons = [];
-        [['Accept', true], ['Reject', false], ['Edit', null]].forEach(function (b) {
+        [['accept', true], ['reject', false], ['edit', null]].forEach(function (b) {
           if (b[1] === null && !o.editSuggestion) return;
           var button = document.createElement('button');
           button.type = 'button';
           button.className = 'btn btn-sm' + (b[1] ? ' btn-primary' : '');
-          button.textContent = b[0];
-          button.setAttribute('aria-label', b[0] + ' this suggestion');
+          button.textContent = T('pageview.suggestion.' + b[0]);
+          button.setAttribute('aria-label', T('pageview.suggestion.' + b[0] + 'Aria'));
           button.addEventListener('mousedown', function (e) { e.preventDefault(); });
           button.addEventListener('click', function () { if (b[1] === null) edit(); else o.decide(s.id, b[1]); });
           buttons.push(button);
@@ -930,7 +943,7 @@ var schemaCache = null;
           ed.focus();
         }
         body.addEventListener('dblclick', edit);
-        if (!markdown.trim()) body.textContent = 'Removes the struck-through text.';
+        if (!markdown.trim()) body.textContent = T('pageview.suggestion.removes');
         else Promise.resolve(o.sourceOf(markdown)).then(function (v) { o.draw(body, v.html, v.diagrams); }).catch(function () { body.textContent = markdown; });
         return box;
       };
@@ -1180,7 +1193,7 @@ var schemaCache = null;
       function update(next){
         if(next.type!==node.type)return false;
         node=next;
-        if(isReference){var label=next.attrs.number>0?String(next.attrs.number):'?';dom.setAttribute('data-footnote-ref',next.attrs.label);dom.setAttribute('data-footnote-number',next.attrs.number);dom.querySelector('a').textContent=label;dom.querySelector('a').setAttribute('aria-label','Footnote '+label);}
+        if(isReference){var label=next.attrs.number>0?String(next.attrs.number):'?';dom.setAttribute('data-footnote-ref',next.attrs.label);dom.setAttribute('data-footnote-number',next.attrs.number);dom.querySelector('a').textContent=label;dom.querySelector('a').setAttribute('aria-label',T('pageview.footnote.ref',{label:label}));}
         else {dom.setAttribute('data-footnote',next.attrs.label);dom.setAttribute('data-footnote-number',next.attrs.number);dom.querySelector('.doc-footnote-label').textContent=next.attrs.number>0?String(next.attrs.number):next.attrs.label;}
         window.yavcMdEditor.scopeFootnotes(dom,footnoteNamespace);return true;
       }
@@ -1219,7 +1232,7 @@ var schemaCache = null;
       function lineBreak(state, d) {
         var parent = state.selection.$from.parent;
         if (parent.type !== n.paragraph || inCell(state)) {
-          if (d) o.say('A line break can be typed inside a paragraph only.', true);
+          if (d) o.say(T('pageview.notice.lineBreak'), true);
           return true;
         }
         if (d) d(state.tr.replaceSelectionWith(n.hard_break.create()).scrollIntoView());
@@ -1538,9 +1551,9 @@ var schemaCache = null;
        that can be inserted, narrowed by what follows the /; the arrow keys
        and Enter choose one, and Escape closes it. */
     var STRUCTURE = [
-      { id: 'h1', label: 'Heading 1', words: 'heading title h1' }, { id: 'h2', label: 'Heading 2', words: 'heading h2' }, { id: 'h3', label: 'Heading 3', words: 'heading h3' },
-      { id: 'paragraph', label: 'Paragraph', words: 'text body' }, { id: 'bullets', label: 'Bulleted List', words: 'list bullets' }, { id: 'numbers', label: 'Numbered List', words: 'list numbers ordered' },
-      { id: 'quote', label: 'Quote', words: 'blockquote quotation' }
+      worded('h1', 'structure.heading1'), worded('h2', 'structure.heading2'), worded('h3', 'structure.heading3'),
+      worded('paragraph', 'structure.paragraph'), worded('bullets', 'structure.bullets'), worded('numbers', 'structure.numbers'),
+      worded('quote', 'structure.quote')
     ];
     function slashItems() {
       var host = typeof o.inserts === 'function' ? (o.inserts() || []) : [];
@@ -1580,7 +1593,7 @@ var schemaCache = null;
           menu.className = 'menu-panel page-slash';
           menu.setAttribute('popover', 'manual');
           menu.setAttribute('role', 'listbox');
-          menu.setAttribute('aria-label', 'Insert');
+          menu.setAttribute('aria-label', T('pageview.slash.label'));
           menu.setAttribute('data-menu-anchor', anchorId);
           document.body.appendChild(menu);
           menu.showPopover();
@@ -1660,7 +1673,7 @@ var schemaCache = null;
             var $c = blockLine(state, schema);
             if (!$c || $c.parent.content.size) return null;
             var at = $c.before();
-            return PM.DecorationSet.create(state.doc, [PM.Decoration.node(at, at + $c.parent.nodeSize, { class: 'pm-hint', 'data-hint': 'Type / to insert a heading, a list, a picture, or more' })]);
+            return PM.DecorationSet.create(state.doc, [PM.Decoration.node(at, at + $c.parent.nodeSize, { class: 'pm-hint', 'data-hint': T('pageview.slash.hint') })]);
           }
         }
       });
@@ -1684,7 +1697,7 @@ var schemaCache = null;
        the first cell, or, for a code block, in its Markdown; with drawn, a
        block drawn as the preview draws it, such as an image, stays drawn. */
     function insertBlocks(nodes, placeholder, drawn, replacing) {
-      var v = view, hole = placeholder || PLACEHOLDER;
+      var v = view, hole = placeholder || placeholderText();
       if (!v || !nodes.length) return;
       /* With replacing, a selected passage of text goes first, in the same transaction, so that it is one step of Undo. */
       var tr = v.state.tr;
@@ -1715,7 +1728,7 @@ var schemaCache = null;
     function insert(id) {
       var item = insertOf(id), s = view.state.schema, n = s.nodes;
       if (id === 'insert-checklist') {
-        var task = n.list_item.create({ checked: false }, n.paragraph.create(null, s.text(PLACEHOLDER)));
+        var task = n.list_item.create({ checked: false }, n.paragraph.create(null, s.text(placeholderText())));
         insertBlocks([n.bullet_list.create(null, task)]);
         return;
       }
@@ -1723,9 +1736,9 @@ var schemaCache = null;
         /* The heading row has text, since an empty one is a table without
            headings and is not drawn; the first heading is selected to be
            typed over. */
-        var head = n.table_row.create(null, [1, 2, 3].map(function (i) { return n.table_header.create(null, s.text('Heading ' + i)); }));
+        var head = n.table_row.create(null, [1, 2, 3].map(function (i) { return n.table_header.create(null, s.text(T('pageview.insert.tableHeading', { n: i }))); }));
         var row = function () { return n.table_row.create(null, [0, 1, 2].map(function () { return n.table_cell.createAndFill(); })); };
-        insertBlocks([n.table.create(null, [head, row(), row()])], 'Heading 1');
+        insertBlocks([n.table.create(null, [head, row(), row()])], T('pageview.insert.tableHeading', { n: 1 }));
         return;
       }
       Promise.resolve(o.blocksOf(item.markdown)).then(function (json) {
@@ -1740,7 +1753,7 @@ var schemaCache = null;
       var target=view, doc=view.state.doc, selection=view.state.selection, ticket=loading;
       return Promise.resolve(o.blocksOf(markdown)).then(function (json) {
         if (view!==target || !on || sourceStale || frozen || loading!==ticket || view.state.doc!==doc || !view.state.selection.eq(selection)) {
-          if(on)o.say('The document or selection changed before insertion. Try again.',true);
+          if(on)o.say(T('pageview.notice.insertChanged'),true);
           return false;
         }
         insertBlocks((json || []).map(function (j) { return view.state.schema.nodeFromJSON(j); }), null, true, true);
@@ -1753,7 +1766,7 @@ var schemaCache = null;
     function insertPlain(text) {
       if (!view || !on || sourceStale || frozen || view.composing) return Promise.resolve(false);
       var sel = view.state.selection, s = view.state.schema;
-      if (!(sel instanceof PM.TextSelection) || !sel.$from.parent.inlineContent || !sel.$to.parent.inlineContent) { o.say('The caret is not in text, so nothing can be inserted there.', true); return Promise.resolve(false); }
+      if (!(sel instanceof PM.TextSelection) || !sel.$from.parent.inlineContent || !sel.$to.parent.inlineContent) { o.say(T('pageview.notice.caretNotText'), true); return Promise.resolve(false); }
       var marks = sel.$from.marks();
       function inline(paragraph) {
         var nodes = [];
@@ -1822,7 +1835,7 @@ var schemaCache = null;
         box.className = 'form-textarea page-source';
         box.spellcheck = false;
         box.value = shownNode.attrs.src || '';
-        box.setAttribute('aria-label', 'The Markdown of This Block');
+        box.setAttribute('aria-label', T('pageview.block.markdownLabel'));
         dom.replaceChildren(box);
         function fit() { box.style.height = 'auto'; box.style.height = box.scrollHeight + 2 + 'px'; }
         box.addEventListener('input', fit);
@@ -1913,23 +1926,26 @@ var schemaCache = null;
        Markdown (docs/page-view-design.md, decision 5). */
     function criticView(node){
       var current=node,dom=document.createElement('span');dom.className='pm-critic';dom.contentEditable='false';
-      function draw(){dom.replaceChildren(window.yavcHTML.fragment(current.attrs.html));if(!o.review)return;var button=document.createElement('button');button.type='button';button.className='btn btn-sm pm-critic-open';button.setAttribute('aria-label','Review '+current.attrs.kind);button.title='Review '+current.attrs.kind;button.innerHTML='<span class="glyph" data-glyph="comments" aria-hidden="true"></span>';button.addEventListener('mousedown',function(event){event.preventDefault();});button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();o.review(current.attrs.src);});dom.appendChild(button);}
+      function draw(){dom.replaceChildren(window.yavcHTML.fragment(current.attrs.html));if(!o.review)return;var button=document.createElement('button');button.type='button';button.className='btn btn-sm pm-critic-open';button.setAttribute('aria-label',T('pageview.critic.review',{kind:current.attrs.kind}));button.title=T('pageview.critic.review',{kind:current.attrs.kind});button.innerHTML='<span class="glyph" data-glyph="comments" aria-hidden="true"></span>';button.addEventListener('mousedown',function(event){event.preventDefault();});button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();o.review(current.attrs.src);});dom.appendChild(button);}
       draw();return {dom:dom,update:function(next){if(next.type.name!=='critic')return false;current=next;draw();return true;},ignoreMutation:function(){return true;},stopEvent:function(event){return !!event.target.closest('button');}};
     }
-    var BOX_TITLED = { info: 'Title', note: 'Title', tip: 'Title', warning: 'Title', expand: 'Title', 'class': 'Class' };
-    var BOX_NAMES = { info: 'Information', note: 'Note', tip: 'Tip', warning: 'Warning', expand: 'Expand', 'class': 'Style Class', 'no-export': 'Not Exported', 'draft-note': 'Note to Self', notes: 'Speaker Notes', columns: 'Columns' };
+    /* The box names that have a form field (its label, and the button that opens it) and a title; the words come from the catalog. */
+    var BOX_TITLED = { info: 'title', note: 'title', tip: 'title', warning: 'title', expand: 'title', 'class': 'class' };
+    var BOX_NAMES = { info: 'information', note: 'note', tip: 'tip', warning: 'warning', expand: 'expand', 'class': 'styleClass', 'no-export': 'notExported', 'draft-note': 'noteToSelf', notes: 'speakerNotes', columns: 'columns' };
+    function boxName(name) { return Object.prototype.hasOwnProperty.call(BOX_NAMES, name) ? T('pageview.box.name.' + BOX_NAMES[name]) : ''; }
+    function boxFieldLabel(name) { return Object.prototype.hasOwnProperty.call(BOX_TITLED, name) ? T('pageview.box.field.' + BOX_TITLED[name]) : ''; }
     function escText(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     /* A container the host application draws is one whose frame is the
        engine's placeholder; its bar shows the host's title for it. */
     function hostBox(node) { return node.type.name !== 'columns' && /\sdata-host-shortcode="/.test(node.attrs.before || ''); }
-    function boxTitle(node) { return hostBox(node) && o.hostTitle && o.hostTitle(node.attrs.name) || BOX_NAMES[node.attrs.name] || node.attrs.name; }
+    function boxTitle(node) { return hostBox(node) && o.hostTitle && o.hostTitle(node.attrs.name) || boxName(node.attrs.name) || node.attrs.name; }
     /* Words inside a host's span shortcode, drawn as the host draws the
        span where its drawing is kept. */
     function hostSpanView(mark) {
       var drawn = o.hostSpan ? o.hostSpan(mark.attrs.name, mark.attrs.open) : null;
       if (drawn && drawn.dom && drawn.contentDOM) {
         if(o.editHostSpan){
-          var button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.textContent='…';button.contentEditable='false';button.setAttribute('aria-label','Change '+mark.attrs.name+' shortcode');
+          var button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.textContent='…';button.contentEditable='false';button.setAttribute('aria-label',T('pageview.shortcode.change',{name:mark.attrs.name}));
           /* The button is there only for a span the host has a form for; a span with nothing to change (the host's form is null) gets none. */
           if(o.canEditHostSpan){button.hidden=true;button.style.display='none';Promise.resolve(o.canEditHostSpan(mark.attrs.name,mark.attrs.open)).then(function(yes){if(yes){button.hidden=false;button.style.removeProperty('display');}},function(){});}
           drawn.dom.__hostControl=button;drawn.dom.appendChild(button);
@@ -1968,11 +1984,11 @@ var schemaCache = null;
          and it is neither drawn nor reachable by the caret here. */
       if (o.hiddenBox && o.hiddenBox(node.attrs.name)) { dom.hidden = true; dom.contentEditable = 'false'; dom.classList.add('pm-box-hidden'); }
       bar.innerHTML = '<span class="pm-box-kind">' + escText(boxTitle(node)) + '</span>' +
-        (o.customName && o.customName(node.attrs.name) ? '<button type="button" class="btn btn-sm" data-box="custom-args">Parameters…</button>' : '') +
-        (hostBox(node) ? '<button type="button" class="btn btn-sm" data-box="custom-args">Arguments…</button>' : BOX_TITLED[node.attrs.name] ? '<button type="button" class="btn btn-sm" data-box="args">' + escText(BOX_TITLED[node.attrs.name]) + '…</button>' : '') +
-        (isColumns ? '<button type="button" class="btn btn-sm" data-box="column">Add a Column</button>' : '') +
-        '<button type="button" class="btn btn-sm" data-box="lift">Remove the Box</button>' +
-        '<button type="button" class="btn btn-sm" data-box="source">Edit as Markdown</button>';
+        (o.customName && o.customName(node.attrs.name) ? '<button type="button" class="btn btn-sm" data-box="custom-args">' + escText(T('pageview.box.parameters')) + '</button>' : '') +
+        (hostBox(node) ? '<button type="button" class="btn btn-sm" data-box="custom-args">' + escText(T('pageview.box.arguments')) + '</button>' : BOX_TITLED[node.attrs.name] ? '<button type="button" class="btn btn-sm" data-box="args">' + escText(T('pageview.box.button.' + BOX_TITLED[node.attrs.name])) + '</button>' : '') +
+        (isColumns ? '<button type="button" class="btn btn-sm" data-box="column">' + escText(T('pageview.box.addColumn')) + '</button>' : '') +
+        '<button type="button" class="btn btn-sm" data-box="lift">' + escText(T('pageview.box.remove')) + '</button>' +
+        '<button type="button" class="btn btn-sm" data-box="source">' + escText(T('pageview.box.editMarkdown')) + '</button>';
       bar.addEventListener('mousedown', function (e) { e.preventDefault(); });
       bar.addEventListener('click', function (e) {
         var b = e.target.closest('[data-box]');
@@ -2023,7 +2039,7 @@ var schemaCache = null;
       var dom = document.createElement('span'), current = node;
       dom.className = 'pm-sc';
       dom.contentEditable = 'false';
-      dom.title = 'Change It';
+      dom.title = T('pageview.inline.change');
       function draw(nd) { dom.replaceChildren(window.yavcHTML.fragment(nd.attrs.html || nd.attrs.src)); if (o.fill) o.fill(dom); }
       draw(node);
       dom.addEventListener('mousedown', function (e) {
@@ -2079,12 +2095,12 @@ var schemaCache = null;
         if (!view) return;
         var st = view.state, n = st.schema.nodes, sel = st.selection;
         var range = sel.$from.blockRange(sel.$to, function (node) { return node.type === n.doc || node.type === n.container || node.type === n.column; });
-        if (!range) { o.say('These blocks cannot go into a box together.', true); return; }
+        if (!range) { o.say(T('pageview.notice.boxCannotWrap'), true); return; }
         var blocks = [];
         for (var i = range.startIndex; i < range.endIndex; i++) blocks.push(looseCopy(range.parent.child(i), n));
         var attrs = { name: info.name, args: info.args || '', open: '', close: '', before: info.before, after: info.after };
         var box = name === 'columns'
-          ? n.columns.create(Object.assign(attrs, { sep: info.sep || 'column' }), [n.column.create(null, blocks), n.column.create(null, n.paragraph.create(null, st.schema.text(PLACEHOLDER)))])
+          ? n.columns.create(Object.assign(attrs, { sep: info.sep || 'column' }), [n.column.create(null, blocks), n.column.create(null, n.paragraph.create(null, st.schema.text(placeholderText())))])
           : n.container.create(attrs, blocks);
         var tr = st.tr.replaceWith(range.start, range.end, box);
         tr.setSelection(PM.TextSelection.near(tr.doc.resolve(range.start + (name === 'columns' ? 3 : 2))));
@@ -2109,7 +2125,7 @@ var schemaCache = null;
         }).then(function (source) {
           if (source == null || !currentBox()) return;
           var at = getPos(), now = typeof at === 'number' && view ? v.state.doc.nodeAt(at) : null;
-          if (!now || !now.eq(node)) { o.say('The box changed while its parameters were open. Try again.', true); return; }
+          if (!now || !now.eq(node)) { o.say(T('pageview.notice.boxChanged'), true); return; }
           if (source === '') { v.dispatch(v.state.tr.delete(at, at + now.nodeSize)); return; }
           return Promise.resolve(o.blocksOf(source)).then(function (json) {
             var here = getPos(), latest = typeof here === 'number' && view ? v.state.doc.nodeAt(here) : null;
@@ -2125,7 +2141,7 @@ var schemaCache = null;
         if (!ask) return;
         var openingDoc=v.state.doc, openingGeneration=loading;
         function sameBox() {var at=getPos();return on && view===v && !sourceStale && !frozen && loading===openingGeneration && v.state.doc===openingDoc && typeof at==='number' && v.state.doc.nodeAt(at) && v.state.doc.nodeAt(at).eq(node);}
-        ask(boxTitle(node), BOX_TITLED[node.attrs.name] || 'Arguments', node.attrs.args,{signal:o.signal,okLabel:'Apply',validate:function () {return sameBox()?null:'The document or box changed. Close and reopen this form.';}}).then(function (args) {
+        ask(boxTitle(node), boxFieldLabel(node.attrs.name) || T('pageview.box.field.arguments'), node.attrs.args,{signal:o.signal,okLabel:T('pageview.apply'),validate:function () {return sameBox()?null:T('pageview.notice.boxFormStale');}}).then(function (args) {
           if (args == null || !o.wrapOf || !sameBox()) return;
           var line = args.trim() ? '{{' + node.attrs.name + ':' + args.trim() + '}}' : '{{' + node.attrs.name + '}}';
           return Promise.resolve(o.wrapOf(line)).then(function (info) {
@@ -2328,14 +2344,14 @@ var schemaCache = null;
            is refused until the colours are taken away. */
         var entry = cellShortcodeEntry(), coloured = false;
         if (found && !found.node.attrs.raw && entry) found.node.descendants(function (n) { if (isCellShortcode(n, entry.name)) coloured = true; });
-        if (coloured) { o.say('This change would turn the table into an HTML table, which cannot keep its cell colors. Remove the cell colors first.', true); return false; }
+        if (coloured) { o.say(T('pageview.notice.tableColours'), true); return false; }
         if (found && !found.node.attrs.raw) {
           tr.setNodeMarkup(found.pos, null, Object.assign({}, found.node.attrs, { raw: { open: '', close: '', attrs: [], colgroup: '', thead: false, tbody: true } }));
           var first = found.node.firstChild, emptyHead = !!first;
           if (first) first.forEach(function (cell) { if (cell.type.name !== 'table_header' || cell.content.size) emptyHead = false; });
           found.node.forEach(function (row, offset) { tr.setNodeMarkup(found.start + offset, null, Object.assign({}, row.attrs, { xattrs: row.attrs.xattrs || [] })); });
           if (emptyHead && found.node.childCount > 1) tr.delete(found.start, found.start + first.nodeSize);
-          o.say('This table now has a shape Markdown cannot hold, so it is kept as HTML in the text. It is edited here as before.');
+          o.say(T('pageview.notice.tableKeptHtml'));
         }
         dispatch(tr);
         return true;
@@ -2500,7 +2516,7 @@ var schemaCache = null;
       var kept = found.length === 1 ? found[0] : null;
       var from = s.selection.from, to = s.selection.to;
       function unchanged() { return on && view === v && !sourceStale && !frozen && v.state.doc === s.doc && v.state.selection.eq(s.selection); }
-      window.yavcDialog.askText('Link', 'Address', current, { signal: o.signal, placeholder: 'https://', help: 'Leave the address empty to take the link away.', okLabel: 'Apply', validate: function () { return unchanged() ? null : 'The document or selection changed. Reopen this form.'; } }).then(function (address) {
+      window.yavcDialog.askText(T('pageview.link.title'), T('pageview.link.address'), current, { signal: o.signal, placeholder: 'https://', help: T('pageview.link.help'), okLabel: T('pageview.apply'), validate: function () { return unchanged() ? null : T('pageview.link.stale'); } }).then(function (address) {
         if (!unchanged() || address == null) return;
         v.focus();
         var tr = v.state.tr;
@@ -2776,7 +2792,7 @@ var schemaCache = null;
         if (!values.size) return null;
         function current() { return on && view === target && view.editable && !sourceStale && !frozen && view.state.doc === doc && view.state.selection.eq(selection) && view.state.storedMarks === stored; }
         return { value: values.size === 1 ? Array.from(values)[0] : '', mixed: values.size > 1, empty: selection.empty,
-          text: selection.empty ? 'Sample text' : doc.textBetween(selection.from, selection.to, ' ').slice(0, 240), current: current,
+          text: selection.empty ? T('pageview.sample.text') : doc.textBetween(selection.from, selection.to, ' ').slice(0, 240), current: current,
           apply: function (next) { return current() && run(name, next || null); } };
       },
       historyAvailable: function (name) { return !!(view && !sourceStale && PM[name](view.state)); },
@@ -2967,5 +2983,5 @@ var schemaCache = null;
     template.innerHTML=window.yavcHTML.clean(html);
     return PM.DOMParser.fromSchema(schemaOf(PM)).parse(template.content).toJSON();
   }
-  window.yavcPageView = { attach: attach, load: loadProseMirror, fromHTML:fromHTML, insert: insertOf, inserts: INSERTS, placeholder: PLACEHOLDER };
+  window.yavcPageView = { attach: attach, load: loadProseMirror, fromHTML:fromHTML, insert: insertOf, inserts: INSERTS, get placeholder() { return placeholderText(); } };
 })();

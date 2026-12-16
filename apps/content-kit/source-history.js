@@ -3,10 +3,12 @@
 (function (global) {
     'use strict';
     var LIMIT = 10 * 1024 * 1024, DEPTH = 200, BUDGET=32*1024*1024;
+    /* A translator is the page's (or, under Node, the global's) shared one; see i18n.js. */
+    function T(key, vars) { return (global || globalThis).yavcI18n.t(key, vars); }
     function normalize(raw) { return raw.replace(/\r\n?/g, '\n'); }
     function endings(raw) { return (raw.match(/\r\n|\r|\n/g) || []).map(function (value) { return value === '\r\n' ? 'R' : value === '\r' ? 'C' : 'L'; }).join(''); }
     function restore(text, sequence) {
-        if (typeof text !== 'string' || text.length > LIMIT || typeof sequence !== 'string' || !/^[LRC]*$/.test(sequence) || sequence.length !== (text.match(/\n/g) || []).length) throw new Error('The recovered source line endings are invalid.');
+        if (typeof text !== 'string' || text.length > LIMIT || typeof sequence !== 'string' || !/^[LRC]*$/.test(sequence) || sequence.length !== (text.match(/\n/g) || []).length) throw new Error(T('sourceHistory.error.endings'));
         var at = 0;
         return text.replace(/\n/g, function () { return { L: '\n', R: '\r\n', C: '\r' }[sequence[at++]]; });
     }
@@ -31,10 +33,10 @@
     }
     function create(CM) {
         var initial = CM.Facet.define({ combine: function (values) { return values.length ? values[values.length - 1] : ''; } }), replay = CM.StateEffect.define(),adoption=CM.StateEffect.define(),join=CM.StateEffect.define();
-        function selected(selection, length) { selection.ranges.forEach(function (range) { if (range.from < 0 || range.to > length) throw new Error('The recovered history selection is invalid.'); }); return selection; }
+        function selected(selection, length) { selection.ranges.forEach(function (range) { if (range.from < 0 || range.to > length) throw new Error(T('sourceHistory.error.selection')); }); return selection; }
         function encode(entry) { return { undo: entry.undo.toJSON(), redo: entry.redo.toJSON(), before: entry.before.toJSON(), after: entry.after.toJSON(), beforeEndings: entry.beforeEndings, afterEndings: entry.afterEndings }; }
         function decode(entry) {
-            if (!entry || typeof entry !== 'object') throw new Error('The recovered history event is invalid.');
+            if (!entry || typeof entry !== 'object') throw new Error(T('sourceHistory.error.event'));
             return { undo: CM.ChangeSet.fromJSON(entry.undo), redo: CM.ChangeSet.fromJSON(entry.redo), before: CM.EditorSelection.fromJSON(entry.before), after: CM.EditorSelection.fromJSON(entry.after), beforeEndings: entry.beforeEndings, afterEndings: entry.afterEndings };
         }
         function cost(entry){var bytes=256+2*(entry.beforeEndings.length+entry.afterEndings.length)+32*(entry.before.ranges.length+entry.after.ranges.length);[entry.undo,entry.redo].forEach(function(change){change.iterChanges(function(a,b,c,d,inserted){bytes+=64+inserted.length*2;});});return bytes;}
@@ -42,8 +44,8 @@
         function validate(stack, doc, sequence, undo) {
             for (var i = stack.length - 1; i >= 0; i--) {
                 var entry = stack[i], step = undo ? entry.undo : entry.redo, reverse = undo ? entry.redo : entry.undo, next = step.apply(doc), previousEndings = undo ? entry.beforeEndings : entry.afterEndings;
-                if(next.length>LIMIT)throw new Error('The recovered history exceeds the source limit.');
-                if ((undo ? entry.afterEndings : entry.beforeEndings) !== sequence || !reverse.apply(next).eq(doc)) throw new Error('The recovered history does not match the source.');
+                if(next.length>LIMIT)throw new Error(T('sourceHistory.error.sourceLimit'));
+                if ((undo ? entry.afterEndings : entry.beforeEndings) !== sequence || !reverse.apply(next).eq(doc)) throw new Error(T('sourceHistory.error.mismatch'));
                 selected(undo ? entry.after : entry.before, doc.length); selected(undo ? entry.before : entry.after, next.length);
                 restore(next.toString(), previousEndings); doc = next; sequence = previousEndings;
             }
@@ -71,10 +73,10 @@
             },
             toJSON: function (value) { return { version: 1, endings: endings(value.raw), done: value.done.map(encode), undone: value.undone.map(encode) }; },
             fromJSON: function (json, state) {
-                if (!json || json.version !== 1 || !Array.isArray(json.done) || !Array.isArray(json.undone) || json.done.length + json.undone.length > DEPTH) throw new Error('The recovered source history is invalid.');
+                if (!json || json.version !== 1 || !Array.isArray(json.done) || !Array.isArray(json.undone) || json.done.length + json.undone.length > DEPTH) throw new Error(T('sourceHistory.error.invalid'));
                 var raw = restore(state.doc.toString(), json.endings), done = json.done.map(decode), undone = json.undone.map(decode);
-                done.concat(undone).forEach(function(entry){if(typeof entry.beforeEndings!=='string'||typeof entry.afterEndings!=='string')throw new Error('The recovered history line endings are invalid.');entry.bytes=cost(entry);});
-                if(retained(done)+retained(undone)>BUDGET)throw new Error('The recovered history exceeds its memory budget.');
+                done.concat(undone).forEach(function(entry){if(typeof entry.beforeEndings!=='string'||typeof entry.afterEndings!=='string')throw new Error(T('sourceHistory.error.historyEndings'));entry.bytes=cost(entry);});
+                if(retained(done)+retained(undone)>BUDGET)throw new Error(T('sourceHistory.error.budget'));
                 validate(done, state.doc, json.endings, true); validate(undone, state.doc, json.endings, false);
                 return { raw: raw, done: done, undone: undone, time: 0, group: false };
             }

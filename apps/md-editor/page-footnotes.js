@@ -2,9 +2,10 @@
 /* Page-owned note reservations. References and definitions remain source nodes. */
 (function () {
     'use strict';
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     function create(blocks, dimensions) {
         var definitions = blocks.footnotes || [], notes = new Map(definitions.map(function (note) { return [note.label, note]; })), placed = new Set(), pages = [], page = [], reserved = 0, problem = '',pending=[];
-        if(definitions.length>256)throw new Error('Document view supports at most 256 footnote definitions.');
+        if(definitions.length>256)throw new Error(T('pageFootnotes.error.definitions'));
         function pieces(note,cap){
             if(!note.units||!note.units.length||note.height<=cap)return [{note:note,from:0,to:note.units?note.units.length:0,height:note.height,part:0}];
             var result=[],units=note.units,from=0;
@@ -13,7 +14,7 @@
                 while(to<units.length){
                     var end=to;while(end+1<units.length&&units[end].keepNext)end++;
                     var next=units[end].top+units[end].height-units[from].top+(from===0?note.prefix||0:0)+(end===units.length-1?note.tail||0:0);
-                    if(next>cap+.5){if(to===from){end=to;next=units[end].height+(from===0?note.prefix||0:0);if(next>dimensions.content-8.5){problem='A footnote contains an indivisible block taller than its continuation area.';return [{note:note,from:0,to:units.length,height:note.height,part:0}];}}else break;}
+                    if(next>cap+.5){if(to===from){end=to;next=units[end].height+(from===0?note.prefix||0:0);if(next>dimensions.content-8.5){problem=T('pageFootnotes.problem.indivisible');return [{note:note,from:0,to:units.length,height:note.height,part:0}];}}else break;}
                     height=next;to=end+1;
                 }
                 result.push({note:note,from:from,to:to,height:height,part:result.length});from=to;
@@ -26,7 +27,7 @@
                 if (visited.has(label) || placed.has(label)) return;
                 visited.add(label);
                 var note = notes.get(label);
-                if (!note) { problem = 'A footnote reference has no definition. Restore its definition or remove the reference.'; return; }
+                if (!note) { problem = T('pageFootnotes.problem.noDefinition'); return; }
                 discovered.push(note);(note.references || []).forEach(visit);
             }
             references.forEach(visit);
@@ -41,7 +42,7 @@
             while(pending.length&&reserved+pending[0].height+8<=budget+.5){var piece=pending.shift();page.push(piece);reserved+=piece.height+8;}
             if(available==null&&pending.length&&!page.length){var piece=pending.shift();page.push(piece);reserved=piece.height+8;}
         }
-        function finish(){while(pending.length){if(pages.length>=999)throw new Error('Document view is limited to 1,000 pages.');next();}return pages.length+1;}
+        function finish(){while(pending.length){if(pages.length>=999)throw new Error(T('pageFootnotes.error.pages'));next();}return pages.length+1;}
         function placements() {
             var result = [];
             pages.concat([page]).forEach(function (items, number) {

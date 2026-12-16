@@ -1,6 +1,8 @@
 // Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import { install } from './english.mjs';
+install(globalThis);
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';

@@ -7,8 +7,11 @@
         var api = null, disposed = false, booted = false, state = opts.state, revision = 0;
         var ready = window.yavcUtil.loadScript(window.yavcUtil.versioned(new URL('../text-workspace/workspace.js', source).href)).then(function () {
             if (disposed) return;
+            return window.yavcTextWorkspace.prepare({application: app});
+        }).then(function (translator) {
+            if (disposed) { if (translator) translator.dispose(); return; }
             var started = revision;
-            api = window.yavcTextWorkspace.init(root, Object.assign({}, opts, {application: app, state:state}));
+            api = window.yavcTextWorkspace.init(root, Object.assign({}, opts, {application: app, state:state, translator: translator}));
             return Promise.resolve(api.ready).then(async function () {
                 while(!disposed && started!==revision){started=revision;await api.setState(state);}
                 if(disposed)return;booted=true;if(opts.commandsChanged)opts.commandsChanged();

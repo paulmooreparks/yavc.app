@@ -2,6 +2,7 @@
 /* Measured, selectable PDF text with page-owned notes. Only public PDF-lib APIs are used. */
 (function () {
     'use strict';
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     async function write(model, K) {
         await K.loadScript(K.here + 'vendor/pdf-lib-1.17.1/pdf-lib.min.js' + K.stamp);
         await K.loadScript(K.here + 'vendor/fontkit-1.1.1/fontkit.js' + K.stamp);
@@ -12,7 +13,7 @@
         for (var name of ['noto-sans-2.015/NotoSans-Regular.ttf', 'noto-sans-2.015/NotoSans-Bold.ttf', 'noto-sans-2.015/NotoSans-Italic.ttf', 'noto-sans-2.015/NotoSans-BoldItalic.ttf',
             'pdfmake-0.2.23/Roboto-Regular.ttf', 'pdfmake-0.2.23/Roboto-Medium.ttf', 'pdfmake-0.2.23/Roboto-Italic.ttf', 'pdfmake-0.2.23/Roboto-MediumItalic.ttf']) {
             var response = await fetch(K.here + 'vendor/' + name + K.stamp);
-            if (!response.ok) throw new Error('The bundled PDF font is missing.');
+            if (!response.ok) throw new Error(T('pdfNotes.error.fontMissing'));
             fonts.push(await pdf.embedFont(await response.arrayBuffer(), { subset: true }));
         }
         var coverage = fonts.map(function (f) { return new Set(f.getCharacterSet()); });
@@ -23,7 +24,7 @@
         function size(run) { return (run.size || 11) * (run.sup || run.sub || run.footnote ? .75 : 1); }
         function measure(text, run) {
             var f = font(run), allowed = coverage[fonts.indexOf(f)];
-            for (var c of text) if (!allowed.has(c.codePointAt(0))) throw new Error('The bundled PDF font cannot display ' + c + '. Export to Word or replace that character.');
+            for (var c of text) if (!allowed.has(c.codePointAt(0))) throw new Error(T('pdfNotes.error.glyph', { char: c }));
             return f.widthOfTextAtSize(text, size(run));
         }
         function lines(runs, available, style, indent) {
@@ -44,7 +45,7 @@
                     if (w > available + .01) {
                         for (var character of token) {
                             var cw = measure(character, run);
-                            if (cw > available + .01) throw new Error('A PDF character is wider than the available page space.');
+                            if (cw > available + .01) throw new Error(T('pdfNotes.error.wide'));
                             if (used + cw > available + .01 && parts.length) flush(false);
                             parts.push({ text: character, run: run, width: cw }); used += cw; maximum = Math.max(maximum, run.size || 11); if (run.footnote) refs.add(run.footnote);
                         }
@@ -59,7 +60,7 @@
             var result = [];
             blocks.forEach(function (block) {
                 var available = width - indent;
-                if (available < 12) throw new Error('PDF indentation leaves too little room for text.');
+                if (available < 12) throw new Error(T('pdfNotes.error.indent'));
                 if (block.kind === 'paragraph') {
                     var paragraph = lines(block.runs, available, Object.assign({},block.style||{},{preserve:!!block.code}), indent);
                     paragraph.forEach(function (line, i) { line.keepNext = i < Math.min(2, paragraph.length) - 1 || i >= paragraph.length - 2 && i < paragraph.length - 1 || i === paragraph.length - 1 && !!(block.style || {}).keepNext; });
@@ -87,7 +88,7 @@
                 else if (block.kind === 'rule') result.push({ kind: 'rule', height: 16, indent: indent, references: [] });
                 else if (block.kind === 'break') result.push({ kind: 'break', height: 0, references: [] });
                 else throw new Error('This PDF block is not supported.');
-                if (result.length > 200000) throw new Error('PDF export is limited to 200,000 measured lines.');
+                if (result.length > 200000) throw new Error(T('pdfNotes.error.lines'));
             });
             return result;
         }
@@ -97,10 +98,10 @@
             body[0].marker = { text: String(note.number) + '.', run: {}, width: 0 };
             notes.set(note.label, body);
         });
-        function newPage() { current = { body: [], notes: [], used: 0, reserved: 0 }; pages.push(current); if (pages.length > 1000) throw new Error('PDF export is limited to 1,000 pages.'); }
+        function newPage() { current = { body: [], notes: [], used: 0, reserved: 0 }; pages.push(current); if (pages.length > 1000) throw new Error(T('pdfNotes.error.pages')); }
         function proposal(references) {
             var queue = pending.slice(), fresh = [];
-            references.forEach(function (label) { if (!seen.has(label) && fresh.indexOf(label) < 0) { var body = notes.get(label); if (!body) throw new Error('A PDF footnote reference has no definition.'); queue.push({ label: label, units: body, offset: 0 }); fresh.push(label); } });
+            references.forEach(function (label) { if (!seen.has(label) && fresh.indexOf(label) < 0) { var body = notes.get(label); if (!body) throw new Error(T('pdfNotes.error.noDefinition')); queue.push({ label: label, units: body, offset: 0 }); fresh.push(label); } });
             var mandatory = queue.reduce(function (sum, entry) { return sum + (fresh.indexOf(entry.label) >= 0 ? entry.units[entry.offset].height : 0); }, 0);
             var taken = [], used = current.reserved, limit = Math.max(height * .45, mandatory + 8, 32), rest = [];
             queue.forEach(function (entry) {
@@ -126,20 +127,20 @@
             if (unit.kind === 'break') { if (current.body.length || current.notes.length) newPage(); continue; }
             var attempts = 0;
             for (;;) {
-                if (++attempts > 1001) throw new Error('A PDF item cannot fit on the page.');
+                if (++attempts > 1001) throw new Error(T('pdfNotes.error.fit'));
                 var keepHeight=heights[index]<=height?heights[index]:unit.height,p=proposal(keepHeight>unit.height?Array.from(references[index]):unit.references||[]);
                 if(keepHeight>unit.height&&!current.body.length&&!current.notes.length&&!pending.length&&(!p||keepHeight+p.reserved>height)){keepHeight=unit.height;p=proposal(unit.references||[]);}
                 var headers = unit.kind === 'row' && !unit.header && !current.body.some(function (item) { return item.table === unit.table; }) ? unit.table.headers : [];
                 var repeatHeight = headers.reduce(function (n, h) { return n + h.height; }, 0), required = repeatHeight + keepHeight;
                 if (p && current.used + required + p.reserved <= height + .01) { commit(p); headers.forEach(function (h) { current.body.push(h); current.used += h.height; }); current.body.push(unit); current.used += unit.height; break; }
                 if (!current.body.length&&!current.notes.length) {
-                    if (!pending.length) throw new Error('A PDF item or its first footnote line is too large for the page.');
-                    var continuation = proposal([]); if (!continuation || !continuation.taken.length) throw new Error('A PDF footnote item is too large for the page.'); commit(continuation);
+                    if (!pending.length) throw new Error(T('pdfNotes.error.itemLarge'));
+                    var continuation = proposal([]); if (!continuation || !continuation.taken.length) throw new Error(T('pdfNotes.error.noteLarge')); commit(continuation);
                 }
                 newPage();
             }
         }
-        while (pending.length) { if (current.body.length || current.notes.length) newPage(); var continuation = proposal([]); if (!continuation || !continuation.taken.length) throw new Error('A PDF footnote item is too large for the page.'); commit(continuation); }
+        while (pending.length) { if (current.body.length || current.notes.length) newPage(); var continuation = proposal([]); if (!continuation || !continuation.taken.length) throw new Error(T('pdfNotes.error.noteLarge')); commit(continuation); }
         var output = pages.map(function () { return pdf.addPage([page.width, page.height]); });
         function line(target, item, x, top, available) {
             var offset = item.align === 'right' ? available - item.width : item.align === 'center' ? (available - item.width) / 2 : 0;

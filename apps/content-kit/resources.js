@@ -3,6 +3,8 @@
 (function (global) {
     'use strict';
     var MAX_TEXT = 10 * 1024 * 1024;
+    /* A translator is the page's (or, under Node, the global's) shared one; see i18n.js. */
+    function T(key, vars) { return (global || globalThis).yavcI18n.t(key, vars); }
     function token(value, name) {
         if (typeof value !== 'string' || !value.length || value.length > 4096) throw new TypeError('Invalid resource ' + name + '.');
         return value;
@@ -29,7 +31,7 @@
         if (!host || ![1,2].includes(host.version) || typeof host.read !== 'function') throw new TypeError('Resource host version 1 or 2 with read is required.');
         // Only snapshots issued by this client can authorize its writes.
         var issued = new WeakSet();
-        function wanted(options){var value=format(options||{});if(host.version===1&&(value.encoding!=='utf-8'||value.bom))throw new Error('This host cannot preserve the selected encoding. Save an explicit UTF-8 copy on a supported host.');return value;}
+        function wanted(options){var value=format(options||{});if(host.version===1&&(value.encoding!=='utf-8'||value.bom))throw new Error(T('resources.error.encoding'));return value;}
         function request(value,encoding){return host.version===2?Object.assign(value,encoding):value;}
         function remember(response,resource,submitted,name,expected) {
             var value=snapshot(response,resource,submitted,name);
@@ -53,12 +55,12 @@
             canCreate: function () { return typeof host.create === 'function'; },
             canFormat:function(options){try{wanted(options);return true;}catch(err){return false;}},
             create: async function (resource, content,options) {
-                if (typeof host.create !== 'function') throw new Error('This host cannot create a resource at an explicit destination.');
+                if (typeof host.create !== 'function') throw new Error(T('resources.error.create'));
                 token(resource, 'identity'); var submitted = text(content),encoding=wanted(options);
                 return remember(await host.create(request({ resource: resource, text: submitted },encoding)),resource,submitted,undefined,encoding);
             },
             saveAs: async function (options, content, context) {
-                if (typeof host.saveAs !== 'function') throw new Error('This resource host does not offer Save As.');
+                if (typeof host.saveAs !== 'function') throw new Error(T('resources.error.saveAs'));
                 var submitted = text(content), name = options && options.name;
                 if (typeof name !== 'string' || !name || name.length > 255 || /[\x00-\x1f\x7f]/.test(name)) throw new TypeError('Invalid suggested file name.');
                 var source = options.sourceResource == null ? null : token(options.sourceResource, 'identity');
@@ -73,7 +75,7 @@
                 return Object.freeze(Object.assign({ resource: value.resource, revision: value.revision },host.version===2?format(value):{}));
             },
             write: async function (value, content) {
-                if (!value || !issued.has(value) || !value.writable || typeof host.write !== 'function') throw new Error('This resource cannot be saved by this host.');
+                if (!value || !issued.has(value) || !value.writable || typeof host.write !== 'function') throw new Error(T('resources.error.save'));
                 var submitted = text(content), expected = value.revision,encoding=wanted(value);
                 var result = await host.write(request({ resource: value.resource, expectedRevision: expected, text: submitted },encoding));
                 var accepted = remember(result, value.resource, submitted, value.name,encoding);

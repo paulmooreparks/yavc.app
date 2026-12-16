@@ -3,12 +3,13 @@
 (function(){
     'use strict';
     var HERE=new URL('./',document.currentScript.src).href,MAX=8*1024*1024;
+    function T(key,vars){return window.yavcI18n.t(key,vars);}
     function current(o){return !(o.signal&&o.signal.aborted)&&(!o.current||o.current());}
     async function readComputer(file,o){
-        if(!file.name.toLowerCase().endsWith(o.extension))throw new Error('Choose a '+o.extension+' file.');
-        if(file.size>MAX)throw new Error('Choose an Office file no larger than 8 MiB.');
+        if(!file.name.toLowerCase().endsWith(o.extension))throw new Error(T('officeInput.error.extension',{extension:o.extension}));
+        if(file.size>MAX)throw new Error(T('officeInput.error.size'));
         var buffer=await file.arrayBuffer();if(!current(o))return null;
-        if(buffer.byteLength>MAX)throw new Error('The Office file exceeds the import limit.');
+        if(buffer.byteLength>MAX)throw new Error(T('officeInput.error.limit'));
         return {buffer:buffer,name:file.name};
     }
     async function pick(o){
@@ -25,11 +26,11 @@
         if(!current(o))return null;
         var selected=null;
         await o.browser.pick(o.fs,{mode:'open',title:o.title,host:o.root,computer:true,accept:[o.extension],signal:o.signal,
-            check:function(node){return node.name.toLowerCase().endsWith(o.extension)?null:'Choose a '+o.extension+' file.';},
+            check:function(node){return node.name.toLowerCase().endsWith(o.extension)?null:T('officeInput.error.extension',{extension:o.extension});},
             commit:async function(chosen){
                 if(!current(o))return false;
                 if(chosen.file){selected=await readComputer(chosen.file,o);return;}
-                if(!reader)throw new Error('This host does not offer bounded Office file reads.');
+                if(!reader)throw new Error(T('officeInput.error.noReader'));
                 var read=await reader.read(chosen.path,MAX,{signal:o.signal,current:function(){return current(o);}});
                 selected={buffer:read.bytes.buffer,name:read.name||chosen.path.split('/').pop()};
             }});
@@ -37,7 +38,7 @@
     }
     async function report(o){
         if(!current(o))return false;var esc=yavcUtil.esc;
-        var result=await yavcDialog.open({title:o.title,host:o.root,signal:o.signal,className:'md-import-report',body:'<p>'+esc(o.summary)+'</p><ul>'+o.messages.map(function(message){return '<li>'+esc(message)+'</li>';}).join('')+'</ul>',buttons:[{id:'cancel',label:'Cancel'},{id:'import',label:'Create Native Copy',primary:true}]});
+        var result=await yavcDialog.open({title:o.title,host:o.root,signal:o.signal,className:'md-import-report',body:'<p>'+esc(o.summary)+'</p><ul>'+o.messages.map(function(message){return '<li>'+esc(message)+'</li>';}).join('')+'</ul>',buttons:[{id:'cancel',label:T('officeInput.cancel')},{id:'import',label:T('officeInput.create'),primary:true}]});
         return result.value==='import'&&current(o);
     }
     window.yavcOfficeInput=Object.freeze({pick:pick,report:report});

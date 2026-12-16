@@ -2,7 +2,9 @@
 /* Host-owned overlays. Source, recovery and persisted review stay separate. */
 (function(global){
     'use strict';
+    function T(key,vars){return global.yavcI18n.t(key,vars);}
     function normalize(text){return text.replace(/\r\n?/g,'\n');}
+    function describe(item){return item.reason?T('hostSuggestions.titleReason',{author:item.author||T('hostSuggestions.anAgent'),reason:item.reason}):(item.author||T('hostSuggestions.anAgent'));}
     function boundary(text,at){return Number.isInteger(at)&&at>=0&&at<=text.length&&!(at>0&&at<text.length&&(text[at-1]==='\r'&&text[at]==='\n'||/[\uD800-\uDBFF]/.test(text[at-1])&&/[\uDC00-\uDFFF]/.test(text[at])));}
     function lfOffset(text,at){return at-(text.slice(0,at).match(/\r\n/g)||[]).length;}
     function rawOffset(text,at){var raw=0,n=0;while(n<at&&raw<text.length){raw+=text[raw]==='\r'&&text[raw+1]==='\n'?2:1;n++;}return raw;}
@@ -70,24 +72,24 @@
             context(head,true);
             /* Screen readers announce del and ins unevenly, so each is said in words too. */
             function said(text){var span=document.createElement('span');span.className='visually-hidden';span.textContent=text;parent.append(span);}
-            if(old){said('Removed:');var removed=document.createElement('del');removed.className='host-suggestion-before';removed.textContent=old;parent.append(removed);}
-            if(fresh){said('Added:');var added=document.createElement('ins');added.className='host-suggestion-new';added.textContent=fresh;parent.append(added);}
-            else if(old&&!whole){var note=document.createElement('span');note.className='host-suggestion-context';note.textContent='Delete the marked text';parent.append(note);}
+            if(old){said(T('hostSuggestions.removed'));var removed=document.createElement('del');removed.className='host-suggestion-before';removed.textContent=old;parent.append(removed);}
+            if(fresh){said(T('hostSuggestions.added'));var added=document.createElement('ins');added.className='host-suggestion-new';added.textContent=fresh;parent.append(added);}
+            else if(old&&!whole){var note=document.createElement('span');note.className='host-suggestion-context';note.textContent=T('hostSuggestions.deleteMarked');parent.append(note);}
             context(tail,false);
         }
         function widget(item,block){
             item=visible(item);var box=document.createElement(block?'div':'span');box.className='host-suggestion'+(item.stale?' host-suggestion-stale':'');box.contentEditable='false';box.dataset.hostSuggestion=item.id;box.setAttribute('role','note');
-            var who=(item.author||'An agent')+(item.reason?': '+item.reason:'');box.title=who;
-            var label=document.createElement('span');label.className='host-suggestion-label';label.textContent=(item.stale?'Stale suggestion by ':'Suggested by ')+(item.author||'an agent')+(item.edited?' (edited)':'');box.append(label);
+            box.title=describe(item);
+            var label=document.createElement('span');label.className='host-suggestion-label';label.textContent=T('hostSuggestions.label',{state:item.stale?'stale':'fresh',author:item.author||T('hostSuggestions.anAgentLower'),edited:item.edited?'yes':'no'});box.append(label);
             var before=normalize(item.before),after=normalize(item.after),was=block?cells(before.replace(/\n$/,'')):null,now=was?cells(after.replace(/\n$/,'')):null;
             if(was&&now&&was.length===now.length&&was.length<=64){
                 /* A changed row of a table is drawn as its cells. */
-                var row=document.createElement('span');row.className='host-suggestion-cells';row.setAttribute('role','group');row.setAttribute('aria-label','Changed table row');
+                var row=document.createElement('span');row.className='host-suggestion-cells';row.setAttribute('role','group');row.setAttribute('aria-label',T('hostSuggestions.changedRow'));
                 was.forEach(function(text,index){var cell=document.createElement('span');cell.className='host-suggestion-cell';if(text===now[index])cell.textContent=text;else{cell.classList.add('host-suggestion-cell-changed');difference(cell,text,now[index],true);}row.append(cell);});box.append(row);
             }else difference(box,before,after,false);
             var actions=document.createElement('span');actions.className='host-suggestion-actions';
-            [['accept','Accept','tick'],['reject','Reject','close'],['edit','Edit','pencil']].forEach(function(spec){
-                var origin={binding:binding,serial:serial},button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.dataset.suggestionAction=spec[0];button.setAttribute('aria-label',spec[1]+' suggestion by '+(item.author||'an agent'));button.disabled=busy.has(item.id)||spec[0]!=='reject'&&(item.stale||o.readOnly());
+            [['accept',T('hostSuggestions.accept'),'tick','hostSuggestions.accept.aria'],['reject',T('hostSuggestions.reject'),'close','hostSuggestions.reject.aria'],['edit',T('hostSuggestions.edit'),'pencil','hostSuggestions.edit.aria']].forEach(function(spec){
+                var origin={binding:binding,serial:serial},button=document.createElement('button');button.type='button';button.className='btn btn-sm';button.dataset.suggestionAction=spec[0];button.setAttribute('aria-label',T(spec[3],{author:item.author||T('hostSuggestions.anAgentLower')}));button.disabled=busy.has(item.id)||spec[0]!=='reject'&&(item.stale||o.readOnly());
                 var glyph=document.createElement('span');glyph.className='glyph';glyph.setAttribute('aria-hidden','true');glyph.style.setProperty('--glyph','var(--glyph-'+spec[2]+')');button.append(glyph,document.createTextNode(' '+spec[1]));
                 button.addEventListener('mousedown',function(event){event.preventDefault();});button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();decide(item.id,spec[0],origin).catch(function(error){if(alive())o.say(error.message,true);});});actions.append(button);
             });box.append(actions);return box;
@@ -99,7 +101,7 @@
             ignoreEvent(){return true;}
         }
         function decorate(value){
-            var marks=[];value.items.forEach(function(item){var shown=visible(item),from=item.from+shown.head,to=item.to-shown.tail;if(to>from)marks.push(CM.Decoration.mark({class:'host-suggestion-old'+(item.stale?' host-suggestion-stale':''),attributes:{title:(item.author||'An agent')+(item.reason?': '+item.reason:'')}}).range(from,to));marks.push(CM.Decoration.widget({widget:new SuggestionWidget(item),side:1}).range(item.to));});
+            var marks=[];value.items.forEach(function(item){var shown=visible(item),from=item.from+shown.head,to=item.to-shown.tail;if(to>from)marks.push(CM.Decoration.mark({class:'host-suggestion-old'+(item.stale?' host-suggestion-stale':''),attributes:{title:describe(item)}}).range(from,to));marks.push(CM.Decoration.widget({widget:new SuggestionWidget(item),side:1}).range(item.to));});
             return Object.assign({},value,{decorations:CM.Decoration.set(marks,true)});
         }
         var field=CM.StateField.define({create:function(){return decorate({items:[],revision:null,baseRaw:null,journal:[]});},update:function(value,tr){
@@ -128,7 +130,7 @@
                     if(state.baseRaw===parsed.baseRaw&&state.revision===parsed.revision){state.journal.forEach(function(change){parsed.items=parsed.items.map(function(item){return mapItem(item,change,null);});});parsed.journal=state.journal;}
                     else{pendingSnapshot=snapshot;return;}
                 }
-                if(parsed.items.some(function(item){return item.to>view().state.doc.length;}))throw new Error('Host suggestions are outside this document.');
+                if(parsed.items.some(function(item){return item.to>view().state.doc.length;}))throw new Error(T('hostSuggestions.outside'));
                 pendingSnapshot=null;var ids=new Set(parsed.items.map(function(item){return item.id;}));overrides.forEach(function(_,id){var old=state.items.find(function(item){return item.id===id;}),next=parsed.items.find(function(item){return item.id===id;});if(!ids.has(id)||old&&next&&old.after!==next.after)overrides.delete(id);});
                 view().dispatch({effects:set.of(parsed)});
             }catch(error){pendingSnapshot=null;o.say(error.message,true);}
@@ -161,11 +163,11 @@
                 if(!current()||binding!==initiating||ticket!==serial)return;
                 var state=data(),item=state.items.find(function(value){return value.id===id;});
                 if(!item||state.revision!==initial.revision||item.before!==original.before||item.after!==original.after)return;
-                if(decision!=='reject'&&(item.stale||o.readOnly()))throw new Error('This suggestion cannot be accepted after its text changed.');
+                if(decision!=='reject'&&(item.stale||o.readOnly()))throw new Error(T('hostSuggestions.stale'));
                 var resource=initiating.resource,text=o.text(),revision=state.revision,before=item;
                 function still(){return current()&&binding===initiating&&ticket===serial&&o.text()===text&&data().revision===revision&&data().items.find(function(value){return value.id===id;})===before;}
                 if(decision==='edit'){
-                    var replacement=await o.edit(visible(item).after,still);if(replacement==null||!still())return;if(replacement.length>65536)throw new Error('A replacement exceeds the suggestion limit.');overrides.set(id,replacement);return;
+                    var replacement=await o.edit(visible(item).after,still);if(replacement==null||!still())return;if(replacement.length>65536)throw new Error(T('hostSuggestions.replacementLimit'));overrides.set(id,replacement);return;
                 }
                 var request={resource:resource,revision:revision,id:id,decision:decision,text:text,start:rawOffset(text,item.from),end:rawOffset(text,item.to)};
                 if(overrides.has(id))request.after=overrides.get(id);

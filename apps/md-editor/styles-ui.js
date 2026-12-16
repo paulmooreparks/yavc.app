@@ -3,6 +3,7 @@
 (function () {
     'use strict';
     var esc = window.yavcUtil.esc, count = 0;
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     function resolve(path, dir) {
         path = String(path || '').trim();
         if (!path) { return ''; }
@@ -27,7 +28,7 @@
         function state(i) {
             return states[i] || (states[i] = CM.EditorState.create({ doc: entries[i].css, extensions: [editability.of([]), CM.lineNumbers(), CM.history(), CM.css(), CM.autocompletion(),
                 CM.keymap.of([{ key: 'Mod-s', run: function () { if (!pending) { api.dialog.querySelector('form').requestSubmit(); } return true; } }].concat(CM.defaultKeymap, CM.historyKeymap, CM.completionKeymap, [CM.indentWithTab])), CM.EditorView.lineWrapping,
-                CM.EditorView.contentAttributes.of({ 'aria-label': 'Stylesheet CSS', 'aria-describedby': id + '-keys' }), window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [], window.yavcMdEditor.codeTheme(CM),
+                CM.EditorView.contentAttributes.of({ 'aria-label': T('stylesUi.codeLabel'), 'aria-describedby': id + '-keys' }), window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [], window.yavcMdEditor.codeTheme(CM),
                 CM.EditorView.updateListener.of(function (u) { if (u.docChanged) { diagnostics(); } })] }));
         }
         function diagnostics() {
@@ -45,14 +46,14 @@
         try {
             return await window.yavcDialog.open({ title: opts.title, className: 'md-style-dialog',
                 body: (opts.help ? '<p class="form-help">' + esc(opts.help) + '</p>' : '') +
-                    (entries.length > 1 ? '<div class="form-group"><label class="form-label" for="' + id + '-block">Style Block</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-block" data-style-block>' + entries.map(function (e, i) { return '<option value="' + i + '">' + esc(e.label) + '</option>'; }).join('') + '</select></span></div>' : '') +
-                    (opts.stylesheet != null ? window.yavcDialog.pathField({id:id+'-shared',label:'Shared Stylesheet',value:opts.stylesheet,accept:'.css',maxBytes:256*1024,help:'Optional CSS file, applied before these style blocks.'}) : '') +
-                    '<div class="md-style-code" data-style-code></div><p class="visually-hidden" id="' + id + '-keys">Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.</p><div class="notice warn" data-style-warning hidden role="status"><div class="notice-content"><p class="notice-body"></p></div></div>',
-                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: opts.okLabel || 'Apply Styles', primary: true }],
+                    (entries.length > 1 ? '<div class="form-group"><label class="form-label" for="' + id + '-block">' + esc(T('stylesUi.field.block')) + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-block" data-style-block>' + entries.map(function (e, i) { return '<option value="' + i + '">' + esc(e.label) + '</option>'; }).join('') + '</select></span></div>' : '') +
+                    (opts.stylesheet != null ? window.yavcDialog.pathField({id:id+'-shared',label:T('stylesUi.field.shared'),value:opts.stylesheet,accept:'.css',maxBytes:256*1024,help:T('stylesUi.field.sharedHelp')}) : '') +
+                    '<div class="md-style-code" data-style-code></div><p class="visually-hidden" id="' + id + '-keys">' + esc(T('stylesUi.keys')) + '</p><div class="notice warn" data-style-warning hidden role="status"><div class="notice-content"><p class="notice-body"></p></div></div>',
+                buttons: [{ id: 'cancel', label: T('stylesUi.cancel') }, { id: 'apply', label: opts.okLabel || T('stylesUi.apply'), primary: true }],
                 check: function () {
                     if (pending) { return true; }
                     var draft = snapshot(); busy(true);
-                    Promise.resolve().then(function () { if (!closed && opts.current()) { return opts.save(draft); } throw new Error('The document changed. Close and reopen the stylesheet.'); }).then(function () { if (!closed) { api.close('saved'); } }).catch(function (err) {
+                    Promise.resolve().then(function () { if (!closed && opts.current()) { return opts.save(draft); } throw new Error(T('stylesUi.error.changed')); }).then(function () { if (!closed) { api.close('saved'); } }).catch(function (err) {
                         if (!closed) { window.yavcUtil.notice(api.body, err.message || String(err), true); }
                     }).finally(function () { if (!closed) { busy(false); } });
                     return true;
@@ -61,7 +62,7 @@
                     api = opened; field = api.body.querySelector('#' + id + '-shared');
                     if (field) field.setAttribute('data-style-shared','');
                     window.yavcDialog.wirePaths(api,Object.assign({},opts,{base:opts.dir || null}));
-                    api.dialog.querySelector('[type="submit"]').title = (opts.okLabel || 'Apply Styles') + ' (' + window.yavcUtil.shortcut('Mod+S') + ')';
+                    api.dialog.querySelector('[type="submit"]').title = T('stylesUi.submitTitle', { label: opts.okLabel || T('stylesUi.apply'), shortcut: window.yavcUtil.shortcut('Mod+S') });
                     if (opts.signal) { opts.signal.addEventListener('abort', abort, { once: true }); }
                     view = new CM.EditorView({ parent: api.body.querySelector('[data-style-code]'), state: state(0) });
                     var select = api.body.querySelector('[data-style-block]');
@@ -76,13 +77,13 @@
     async function documentStyle(opts) {
         var blocks = opts.engine.styles(opts.text), front = opts.engine.front(opts.text), original = '';
         (front.entries || []).forEach(function (e) { if (e.key === 'stylesheet') { original = e.value; } });
-        var entries = blocks.map(function (b, i) { return { label: 'Style Block ' + (i + 1) + (b.slide ? ' (This Slide)' : ''), css: b.css }; });
-        entries.push({ label: opts.slide ? 'New Style Block (Whole Deck)' : 'New Style Block', css: '' });
-        if (opts.slide) { entries.push({ label: 'New Style Block (This Slide)', css: '' }); }
-        return editor({ title: opts.title || 'Document Stylesheet', current: opts.current, signal: opts.signal, entries: entries, stylesheet: opts.stylesheet == null ? original : opts.stylesheet,
-            help: 'Styles affect this document. Unsupported CSS is kept in the source and omitted from the preview.',
+        var entries = blocks.map(function (b, i) { return { label: T('stylesUi.block', { number: i + 1, slide: b.slide ? 'yes' : 'no' }), css: b.css }; });
+        entries.push({ label: opts.slide ? T('stylesUi.newBlockDeck') : T('stylesUi.newBlock'), css: '' });
+        if (opts.slide) { entries.push({ label: T('stylesUi.newBlockSlide'), css: '' }); }
+        return editor({ title: opts.title || T('stylesUi.title.document'), current: opts.current, signal: opts.signal, entries: entries, stylesheet: opts.stylesheet == null ? original : opts.stylesheet,
+            help: T('stylesUi.help.document'),
             save: function (draft) {
-                if (!opts.current()) { throw new Error('The document changed while the stylesheet editor was open. Close and reopen it.'); }
+                if (!opts.current()) { throw new Error(T('stylesUi.error.changedWhileOpen')); }
                 var text = opts.text;
                 for (var i = blocks.length - 1; i >= 0; i--) { if (draft.css[i] !== blocks[i].css) { text = text.slice(0, blocks[i].from) + (draft.css[i].endsWith('\n') ? draft.css[i] : draft.css[i] + '\n') + text.slice(blocks[i].to); } }
                 var added = draft.css[blocks.length];
@@ -97,13 +98,13 @@
     async function sharedStyle(opts) {
         if (!opts.current() || (opts.signal && opts.signal.aborted)) { return null; }
         var path = resolve(opts.path, opts.dir);
-        if (!/^~\/.+\.css$/i.test(path)) { throw new Error('Choose a .css file in your home folder to edit shared styles.'); }
+        if (!/^~\/.+\.css$/i.test(path)) { throw new Error(T('stylesUi.error.notCss')); }
         var before = await opts.read(path);
         if (!opts.current()) { return; }
-        return editor({ title: 'Shared Stylesheet', current: opts.current, signal: opts.signal, entries: [{ label: path, css: before || '' }], help: path, okLabel: 'Save Stylesheet', save: async function (draft) {
-            if (!opts.current()) { throw new Error('The document changed. Close and reopen the stylesheet.'); }
+        return editor({ title: T('stylesUi.title.shared'), current: opts.current, signal: opts.signal, entries: [{ label: path, css: before || '' }], help: path, okLabel: T('stylesUi.save'), save: async function (draft) {
+            if (!opts.current()) { throw new Error(T('stylesUi.error.changed')); }
             var now = await opts.read(path);
-            if (!opts.current() || now !== before) { throw new Error('The stylesheet or document changed. Close and reopen it before saving.'); }
+            if (!opts.current() || now !== before) { throw new Error(T('stylesUi.error.changedBeforeSave')); }
             var error = await opts.write(path, draft.css[0]); if (error) { throw new Error(error); }
         } });
     }
