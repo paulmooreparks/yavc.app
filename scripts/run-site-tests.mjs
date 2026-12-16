@@ -13,24 +13,92 @@
 // the browser, the date, an owner and the reason. A run of the list skips it in that browser and says so. A test given by name is
 // always run, so a set-aside test can still be run to work on it. The server flags of a listed test apply when it is given by name.
 //
-// Environment: SITE_SERVER is the built server (default ./yavc), SITE_ENGINE the browser (default chromium), SITE_JOBS how many
-// tests run at once (default 2), SITE_TIMEOUT the seconds one test may take (default 600), SITE_LOGS where each test's full output is kept.
-// Without SITE_LOGS every run writes to a new folder under the temporary folder's yavc-site-test-logs, so a later run never
-// replaces the log of a failure. Playwright must be resolvable, by NODE_PATH or by an install beside the repository.
-import { spawn } from 'node:child_process';
+// Environment: SITE_SERVER is a server already built (CI builds one); without it the runner builds ./cmd/yavc into its own run
+// folder. SITE_ENGINE is the browser (default chromium), SITE_JOBS how many tests run at once (default 2), SITE_TIMEOUT the seconds
+// one test may take (default 600), SITE_LOGS where each test's full output is kept. Without SITE_LOGS every run writes to a new
+// folder under the temporary folder's yavc-site-test-logs, which is deleted when every test passed and kept when one failed, so the
+// first log of a failure is never lost. Only the newest ten failed runs are kept there. Playwright must be resolvable, by NODE_PATH or by an install beside the repository.
+//
+// Nothing the runner starts may outlive it (Paul's rule of 16 December 2026, after left-over test servers made his PC unusable).
+// Every server and test process is recorded by PID when it starts, and its whole process tree is killed when it is done, on a
+// timeout, on an exception and on SIGINT, SIGTERM or SIGHUP: by taskkill /T /F on Windows, and on other systems by killing the
+// process group each child is started in. The run folder (the built server, every data folder and the tests' temporary files,
+// since TEMP, TMP and TMPDIR point into it) is deleted at the end. The runner and everything it starts run at below-normal
+// priority, so a run cannot starve the desktop it runs on.
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, setPriority, constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
 
+/* Windows gives a child the creating process's priority class when that class is below normal (CreateProcess, "Remarks"), and
+   POSIX children inherit the nice value, so lowering the runner lowers the servers, the tests and their browsers. */
+try { setPriority(constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Not permitted here; the run goes on at the usual priority. */ }
+
 const root = resolve(import.meta.dirname, '..');
-const server = resolve(process.env.SITE_SERVER || join(root, process.platform === 'win32' ? 'yavc.exe' : 'yavc'));
 const engine = process.env.SITE_ENGINE || 'chromium';
 if (!['chromium', 'firefox', 'webkit'].includes(engine)) { console.error('SITE_ENGINE must be chromium, firefox or webkit.'); process.exit(2); }
 const jobs = Math.max(1, Number(process.env.SITE_JOBS || 2));
 const limit = Number(process.env.SITE_TIMEOUT || 600) * 1000;
-const logs = process.env.SITE_LOGS || join(tmpdir(), 'yavc-site-test-logs', new Date().toISOString().replace(/[:.]/g, '-') + '-' + engine + '-' + process.pid);
+const ownLogs = !process.env.SITE_LOGS;
+const logHome = join(tmpdir(), 'yavc-site-test-logs');
+const logs = process.env.SITE_LOGS || join(logHome, new Date().toISOString().replace(/[:.]/g, '-') + '-' + engine + '-' + process.pid);
+/* The runner's own log folder keeps the logs of the newest ten failed runs and no more (the Software Director's bound, 16 December
+   2026). A passing run deletes its own folder, so every folder left is a failure, and the names begin with the time the run started. */
+const keptFailures = 10;
+function pruneLogs() {
+    let runs = [];
+    try { runs = readdirSync(logHome, { withFileTypes: true }).filter(e => e.isDirectory() && /^\d{4}-\d{2}-\d{2}T/.test(e.name)).map(e => e.name).sort(); } catch { return; }
+    for (const name of runs.slice(0, Math.max(0, runs.length - keptFailures))) { rmSync(join(logHome, name), { recursive: true, force: true }); }
+}
+
+/* Every child the runner has started and not yet seen killed, by PID. */
+const live = new Set();
+function killTree(pid) {
+    if (process.platform === 'win32') { spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' }); }
+    else { try { process.kill(-pid, 'SIGKILL'); } catch { /* The group has already gone. */ } }
+}
+/* On Windows a PID is killed only while the process that had it is alive, because once it has exited the number can be given to
+   somebody else's process. On other systems the group is killed even after its leader has exited, which reaches the leader's
+   orphans; a group's ID is not reused while any process is still in the group. */
+function start(command, argv, options) {
+    const child = spawn(command, argv, { ...options, windowsHide: true, detached: process.platform !== 'win32' });
+    if (child.pid) {
+        live.add(child.pid);
+        if (process.platform === 'win32') { child.once('exit', () => live.delete(child.pid)); }
+    }
+    return child;
+}
+function stop(child) {
+    if (!child.pid) { return Promise.resolve(); }
+    const ended = child.exitCode !== null || child.signalCode !== null;
+    if (live.has(child.pid)) { killTree(child.pid); live.delete(child.pid); }
+    return ended ? Promise.resolve() : new Promise(done => { child.once('exit', done); setTimeout(done, 3000); });
+}
+const run = mkdtempSync(join(tmpdir(), 'yavc-site-run-'));
+let cleaned = false;
+function cleanUp() {
+    if (cleaned) { return; }
+    cleaned = true;
+    for (const pid of live) { killTree(pid); }
+    live.clear();
+    try { rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.error('Could not delete the run folder ' + run + ': ' + e.message); }
+}
+process.on('exit', cleanUp);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) { process.on(signal, () => { console.error('\nStopped by ' + signal + '.'); process.exit(130); }); }
+process.on('uncaughtException', e => { console.error(e); process.exit(1); });
+process.on('unhandledRejection', e => { console.error(e); process.exit(1); });
+
+const scratch = join(run, 'tmp');
+mkdirSync(scratch);
+let server = process.env.SITE_SERVER ? resolve(process.env.SITE_SERVER) : '';
+if (!server) {
+    server = join(run, process.platform === 'win32' ? 'yavc.exe' : 'yavc');
+    console.log('Building the server into ' + run);
+    const built = spawnSync('go', ['build', '-trimpath', '-o', server, './cmd/yavc'], { cwd: root, windowsHide: true, stdio: 'inherit' });
+    if (built.status !== 0) { console.error('The server did not build.'); process.exit(2); }
+}
 mkdirSync(logs, { recursive: true });
 
 function parseList(text) {
@@ -80,29 +148,28 @@ async function waitFor(port, process_) {
     for (let i = 0; i < 100; i++) { if (process_.exitCode !== null) { return false; } if (await up(port)) { return true; } await new Promise(r => setTimeout(r, 200)); }
     return false;
 }
-function kill(child) {
-    if (child.exitCode !== null) { return Promise.resolve(); }
-    return new Promise(done => { child.once('exit', done); child.kill(process.platform === 'win32' ? undefined : 'SIGKILL'); setTimeout(done, 3000); });
-}
-
 async function runOne(test, port) {
     /* One try on one port. */
-    const started = Date.now(), data = mkdtempSync(join(tmpdir(), 'yavc-site-data-')), log = join(logs, test.name + '.log');
-    let output = '', status = 'fail';
-    const host = spawn(server, ['-addr', '127.0.0.1:' + port, '-data', data, ...test.flags], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const started = Date.now(), data = mkdtempSync(join(run, 'data-')), log = join(logs, test.name + '.log');
+    let output = '', status = 'fail', child = null;
+    const host = start(server, ['-addr', '127.0.0.1:' + port, '-data', data, ...test.flags], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     let hostOutput = ''; host.stdout.on('data', d => { hostOutput += d; }); host.stderr.on('data', d => { hostOutput += d; });
     try {
         if (!await waitFor(port, host)) { output = 'The server did not start.\n' + hostOutput; }
         else {
-            const env = { ...process.env, YAVC_CHROME_TEST_PORT: String(port), CANVAS_TEST_URL: 'http://127.0.0.1:' + port + '/' };
-            const child = spawn(process.execPath, [join('scripts', test.name), engine], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+            const env = { ...process.env, TEMP: scratch, TMP: scratch, TMPDIR: scratch, YAVC_CHROME_TEST_PORT: String(port), CANVAS_TEST_URL: 'http://127.0.0.1:' + port + '/' };
+            child = start(process.execPath, [join('scripts', test.name), engine], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
             child.stdout.on('data', d => { output += d; }); child.stderr.on('data', d => { output += d; });
-            const timer = setTimeout(() => { output += '\nTimed out after ' + limit / 1000 + ' seconds.\n'; child.kill(); }, limit);
+            const timer = setTimeout(() => { output += '\nTimed out after ' + limit / 1000 + ' seconds.\n'; stop(child); }, limit);
             const code = await new Promise(done => { child.on('exit', done); child.on('error', () => done(1)); });
             clearTimeout(timer);
             status = code === 0 ? 'pass' : 'fail';
         }
-    } finally { await kill(host); try { rmSync(data, { recursive: true, force: true }); } catch { /* Windows may still hold the folder. */ } }
+    } finally {
+        if (child) { await stop(child); }
+        await stop(host);
+        try { rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* The run folder's removal at the end tries again. */ }
+    }
     writeFileSync(log, output + '\n--- server ---\n' + hostOutput);
     return { name: test.name, status, seconds: Math.round((Date.now() - started) / 1000), output };
 }
@@ -122,4 +189,9 @@ await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
 const failed = results.filter(r => r.status !== 'pass');
 console.log('\n' + (results.length - failed.length) + ' of ' + results.length + ' site tests passed in ' + engine + '.' + (skipped.length ? ' ' + skipped.length + ' set aside.' : ''));
 if (args.includes('--all')) { console.log('PASSING:\n' + results.filter(r => r.status === 'pass').map(r => r.name).sort().join('\n')); }
-if (failed.length) { console.log('FAILED: ' + failed.map(r => r.name).join(', ')); process.exit(1); }
+if (failed.length) {
+    console.log('FAILED: ' + failed.map(r => r.name).join(', ') + '\nLogs kept: ' + logs);
+    if (ownLogs) { pruneLogs(); }
+    process.exit(1);
+}
+if (ownLogs) { rmSync(logs, { recursive: true, force: true }); }

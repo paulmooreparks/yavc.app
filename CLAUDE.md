@@ -27,7 +27,17 @@ When you fix a problem that could come back, add a rule or a test that would hav
 - Security comes first. Anything an agent or a Markdown document supplies is untrusted, including HTML, CSS, YAML front matter, file paths and PPTX files. Sanitise it with the existing helpers and keep the size limits.
 - Follow the Architectural Principles and PUDL. Buttons act and links navigate, every state has a URL, and errors appear as PUDL notices beside the control that failed.
 - Write patch scripts with the Write tool and run them from a file. Bash heredocs halve backslashes and have broken Go and JavaScript literals here more than once.
-- Deploy with `docker compose up -d --build` and check the change on https://yavc.app before reporting it as done.
+- Production runs the image CI builds for a release tag, and Paul installs it on the Linode with `/opt/yavc/upgrade.sh <version>`. Check the change on https://yavc.app before reporting it as done.
+
+## Processes and scratch on Paul's workstation
+
+Paul set these rules on 16 December 2026, after test servers, consoles and Docker images our chats had left behind made his PC unusable.
+
+- Record the PID of anything you start that outlives one command: a server, a test program, a hidden window, a watcher or a background shell. Stop it by that PID before your turn ends, and before every report list what is still running from your own run and stop it. Never stop a process by its name or command line.
+- Run the site tests through `scripts/run-site-tests.mjs`. It builds the server into its own run folder, kills every process tree it started, even when a test fails or times out, and deletes the folder at the end. Do not build `yavc` test binaries elsewhere, and do not start one by hand when the runner can start it.
+- Put build outputs and test binaries in your own scratch folder, never loose in `C:\tmp` or the repository, and delete them when the run ends.
+- Never run `docker run` without `--rm`, and never `docker build` for a worktree or a commit. The production image is built by CI.
+- Never sleep or poll in a loop while you wait for another run's results. End your turn and let the result wake you.
 
 ## The site tests
 
