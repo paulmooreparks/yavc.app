@@ -1143,14 +1143,14 @@
             var id = 'dg-doc-' + n + '-', settings = t.cvDoc.yavc || {}, palette = canvasPalette(t.place, window.yavcCanvas);
             var restoreKeyboard = holdKeyboard();
             var value = settings.background || '', resolved = /^[1-6]$/.test(value) ? palette.presets[Number(value) - 1] : /^#[a-f0-9]{3}$/i.test(value) ? value.replace(/([a-f0-9])/ig, '$1$1') : value;
-            var color = colourField(id + 'background', 'background', 'Background', value, resolved || palette.bg).replace(/ data-set=/g, ' data-document data-set=');
-            var html = '<h3 class="dg-inspector-title" tabindex="-1">Diagram</h3><p class="form-help">Canvas settings are saved in this diagram.</p>' + color +
-                '<button type="button" class="btn btn-sm" id="' + id + 'reset" data-document data-set="background" value="">Theme Default</button>';
-            [['grid', 'Show Grid', !!settings.grid], ['snap', 'Snap to Grid and Shapes', settings.snap !== false]].forEach(function (setting) {
+            var color = colourField(id + 'background', 'background', T('diagrams.inspector.background'), value, resolved || palette.bg).replace(/ data-set=/g, ' data-document data-set=');
+            var html = '<h3 class="dg-inspector-title" tabindex="-1">' + T('diagrams.inspector.diagram') + '</h3><p class="form-help">' + T('diagrams.inspector.canvasSaved') + '</p>' + color +
+                '<button type="button" class="btn btn-sm" id="' + id + 'reset" data-document data-set="background" value="">' + T('diagrams.inspector.themeDefault') + '</button>';
+            [['grid', T('diagrams.inspector.showGrid'), !!settings.grid], ['snap', T('diagrams.inspector.snap'), settings.snap !== false]].forEach(function (setting) {
                 html += '<div class="form-group"><label class="check"><input type="checkbox" id="' + id + setting[0] + '" data-document data-set="' + setting[0] + '"' + (setting[2] ? ' checked' : '') + '> ' + setting[1] + '</label></div>';
             });
-            html += fontField('document', id + 'font', 'font', 'Font', settings.font || '', false, 'Choose a font, or type font family names separated by commas. A font is drawn when this application or the reader\'s machine has it.');
-            html += '<p class="form-help">Grid spacing is 8 pixels. Hold Alt while dragging to bypass snapping. The grid is not exported.</p>';
+            html += fontField('document', id + 'font', 'font', T('diagrams.inspector.font'), settings.font || '', false, T('diagrams.inspector.fontHelp'));
+            html += '<p class="form-help">' + T('diagrams.inspector.gridHelp') + '</p>';
             el.inspector.innerHTML = '<fieldset class="dg-inspector-fields"' + (blocked ? ' disabled' : '') + '>' + html + '</fieldset>';
             placeFonts(t);
             restoreKeyboard();
@@ -1209,12 +1209,12 @@
                 var mixedEmpty = inputs.some(function (i) { return i.value.trim() === '' && i.hasAttribute('data-mixed'); });
                 var typed = inputs.filter(function (i) { return i.value.trim() !== ''; });
                 if (typed.length) {
-                    if (mixedEmpty) { markField(f, 'The selected items differ here. Fill in all four to set them together.'); return; }
+                    if (mixedEmpty) { markField(f, T('diagrams.inspector.partsDiffer')); return; }
                     value = inputs.map(function (i) { return i.value.trim() === '' ? base : Number(i.value); });
                     if (!value.every(allowed)) {
-                        markField(f, def.whole ? 'Enter whole numbers from ' + def.min + ' to ' + def.max + '.' : 'Enter numbers from ' + def.min + ' to ' + def.max + '.'); return;
+                        markField(f, T(def.whole ? 'diagrams.inspector.partsWhole' : 'diagrams.inspector.partsNumbers', { min: def.min, max: def.max })); return;
                     }
-                } else if (mixedEmpty) { markField(f, 'The selected items differ here. Use Clear to remove them from every item.'); return; }
+                } else if (mixedEmpty) { markField(f, T('diagrams.inspector.partsClear')); return; }
             }
             var key = JSON.stringify(value);
             if (box.dataset.sending === key) { return; }
@@ -1235,38 +1235,38 @@
                 return cmd('cv-' + id, label, glyph, run, { hidden: function () { return !isCanvas(); }, builtIn: key, disabled: function () { return !!reason(); }, reason: reason });
             }
             var commands = [
-                c('edit-text', 'Edit Text', startInlineText, 'Enter', 'text', 'pencil'),
-                c('select-all', 'Select All Items', canvasSelectAll, 'Mod-a', false),
-                c('select-items', 'Select Items…', canvasSelectItems, null, false),
-                c('new', 'Add Shape', function () { canvasCreate(); }, 'n', false, 'plus'),
-                c('add-picture', 'Add Picture…', canvasAddPicture, null, false, 'image'),
-                c('group', 'Add Group', function () { canvasCreate(null, null, 'group'); }, 'g', false, 'folder'),
-                c('connect', 'Connect to a Node…', canvasConnect, 'c', 'shape', 'yavc-connect'),
-                c('reconnect-start', 'Reconnect Start…', function () { return canvasReconnect('from'); }, 'Shift-e', 'edge', 'yavc-connect'),
-                c('reconnect-end', 'Reconnect End…', function () { return canvasReconnect('to'); }, 'e', 'edge', 'yavc-connect'),
-                c('resize', 'Resize…', canvasResize, 'r', 'shape'),
-                c('copy', 'Copy Node', canvasCopy, 'Mod-c', 'shape', 'copy'),
-                c('paste', 'Paste Nodes', canvasPaste, 'Mod-v', false),
-                c('duplicate', 'Duplicate', function () { canvasRequest({ op: 'duplicate' }); }, 'Mod-d', 'shape', 'copy'),
-                c('forward', 'Bring Forward', function () { canvasRequest({ op: 'order', direction: 'forward' }); }, 'Mod-]', 'shape'),
-                c('back', 'Send Back', function () { canvasRequest({ op: 'order', direction: 'back' }); }, 'Mod-[', 'shape'),
-                c('delete', 'Delete', function () { canvasRequest({ op: 'delete' }); }, 'Delete', true, 'yavc-bin'),
-                c('next', 'Select Next', function () { current().cv.cycle(1); el.stage.focus(); }, 'Tab', false),
-                c('previous', 'Select Previous', function () { current().cv.cycle(-1); el.stage.focus(); }, 'Shift-Tab', false),
-                c('zoom-in', 'Zoom In', function () { current().cv.zoom(1.25); }, '+', false, 'plus'),
-                c('zoom-out', 'Zoom Out', function () { current().cv.zoom(0.8); }, '-', false, 'minus'),
-                c('actual', 'Actual Size', function () { current().cv.actual(); }, '1', false),
-                Object.assign(c('pan', 'Pan', function () { setCanvasPan(!canvasPan); }, 'h', false, 'move'), { checked: function () { return canvasPan; }, detail: 'Holding Space or the middle button and dragging pans without the tool.' })
+                c('edit-text', T('diagrams.command.canvas.editText'), startInlineText, 'Enter', 'text', 'pencil'),
+                c('select-all', T('diagrams.command.canvas.selectAll'), canvasSelectAll, 'Mod-a', false),
+                c('select-items', T('diagrams.command.canvas.selectItems'), canvasSelectItems, null, false),
+                c('new', T('diagrams.command.canvas.addShape'), function () { canvasCreate(); }, 'n', false, 'plus'),
+                c('add-picture', T('diagrams.command.canvas.addPicture'), canvasAddPicture, null, false, 'image'),
+                c('group', T('diagrams.command.canvas.addGroup'), function () { canvasCreate(null, null, 'group'); }, 'g', false, 'folder'),
+                c('connect', T('diagrams.command.canvas.connect'), canvasConnect, 'c', 'shape', 'yavc-connect'),
+                c('reconnect-start', T('diagrams.command.canvas.reconnectStart'), function () { return canvasReconnect('from'); }, 'Shift-e', 'edge', 'yavc-connect'),
+                c('reconnect-end', T('diagrams.command.canvas.reconnectEnd'), function () { return canvasReconnect('to'); }, 'e', 'edge', 'yavc-connect'),
+                c('resize', T('diagrams.command.canvas.resize'), canvasResize, 'r', 'shape'),
+                c('copy', T('diagrams.command.canvas.copy'), canvasCopy, 'Mod-c', 'shape', 'copy'),
+                c('paste', T('diagrams.command.canvas.paste'), canvasPaste, 'Mod-v', false),
+                c('duplicate', T('diagrams.command.canvas.duplicate'), function () { canvasRequest({ op: 'duplicate' }); }, 'Mod-d', 'shape', 'copy'),
+                c('forward', T('diagrams.command.canvas.forward'), function () { canvasRequest({ op: 'order', direction: 'forward' }); }, 'Mod-]', 'shape'),
+                c('back', T('diagrams.command.canvas.back'), function () { canvasRequest({ op: 'order', direction: 'back' }); }, 'Mod-[', 'shape'),
+                c('delete', T('diagrams.command.canvas.delete'), function () { canvasRequest({ op: 'delete' }); }, 'Delete', true, 'yavc-bin'),
+                c('next', T('diagrams.command.canvas.next'), function () { current().cv.cycle(1); el.stage.focus(); }, 'Tab', false),
+                c('previous', T('diagrams.command.canvas.previous'), function () { current().cv.cycle(-1); el.stage.focus(); }, 'Shift-Tab', false),
+                c('zoom-in', T('diagrams.command.canvas.zoomIn'), function () { current().cv.zoom(1.25); }, '+', false, 'plus'),
+                c('zoom-out', T('diagrams.command.canvas.zoomOut'), function () { current().cv.zoom(0.8); }, '-', false, 'minus'),
+                c('actual', T('diagrams.command.canvas.actual'), function () { current().cv.actual(); }, '1', false),
+                Object.assign(c('pan', T('diagrams.command.canvas.pan'), function () { setCanvasPan(!canvasPan); }, 'h', false, 'move'), { checked: function () { return canvasPan; }, detail: T('diagrams.command.canvas.panDetail') })
             ];
             [['left', 'Left', -1, 0], ['right', 'Right', 1, 0], ['up', 'Up', 0, -1], ['down', 'Down', 0, 1]].forEach(function (d) {
-                commands.push(c(d[0], 'Move ' + d[1], function () { canvasRequest({ op: 'move', dx: d[2], dy: d[3] }); }, 'Arrow' + d[1], 'nodes'));
-                commands.push(c('pan-' + d[0], 'Pan ' + d[1], function () { current().cv.pan(d[2] * 80, d[3] * 80); }, 'Alt-Arrow' + d[1], false));
+                commands.push(c(d[0], T('diagrams.command.canvas.move.' + d[0]), function () { canvasRequest({ op: 'move', dx: d[2], dy: d[3] }); }, 'Arrow' + d[1], 'nodes'));
+                commands.push(c('pan-' + d[0], T('diagrams.command.canvas.pan.' + d[0]), function () { current().cv.pan(d[2] * 80, d[3] * 80); }, 'Alt-Arrow' + d[1], false));
             });
             [['left', 'Left'], ['center', 'Horizontal Centers'], ['right', 'Right'], ['top', 'Top'], ['middle', 'Vertical Centers'], ['bottom', 'Bottom']].forEach(function (d) {
-                commands.push(c('align-' + d[0], 'Align ' + d[1], function () { canvasRequest({ op: 'align', direction: d[0] }); }, null, 'align'));
+                commands.push(c('align-' + d[0], T('diagrams.command.canvas.align.' + d[0]), function () { canvasRequest({ op: 'align', direction: d[0] }); }, null, 'align'));
             });
             ['horizontal', 'vertical'].forEach(function (direction) {
-                commands.push(c('distribute-' + direction, 'Distribute ' + (direction === 'horizontal' ? 'Horizontally' : 'Vertically'), function () { canvasRequest({ op: 'distribute', direction: direction }); }, null, 'distribute'));
+                commands.push(c('distribute-' + direction, T('diagrams.command.canvas.distribute.' + direction), function () { canvasRequest({ op: 'distribute', direction: direction }); }, null, 'distribute'));
             });
             return commands;
         }
@@ -1386,7 +1386,7 @@
                     fo.appendChild(div);
                     g.replaceChildren(fo);
                 });
-            }).catch(function (err) { say('The text in the canvas is shown plainly, because the Markdown engine did not load: ' + ((err && err.message) || err), 'warn'); });
+            }).catch(function (err) { say(T('diagrams.notice.richTextPlain', { error: (err && err.message) || err }), 'warn'); });
         }
         function applyFit() {
             el.canvas.classList.toggle('dg-fit', !!settings.fit);
@@ -1421,7 +1421,7 @@
                 t.canvas.show(out);
                 if (t.pending != null) { var k = t.pending; t.pending = null; selectKey(t, k, 'edit'); }
                 commandsChanged(); renderInspector();
-            } catch (err) { if (!destroyed && t === current() && t.text === text) say('The drawing cannot be edited here: ' + ((err && err.message) || err), true); }
+            } catch (err) { if (!destroyed && t === current() && t.text === text) say(T('diagrams.notice.cannotEditHere', { error: (err && err.message) || err }), true); }
         }
         function isConnection(key) { var t = current(); return !!(t && t.outline && (t.outline.connections || []).some(function (c) { return c.id === key; })); }
         function shapeOf(t, key) { return ((t.outline && t.outline.shapes) || []).find(function (s) { return s.id === key; }) || null; }
@@ -1429,10 +1429,10 @@
         function describe(t, key) {
             if (isConnection(key)) {
                 var c = connectionOf(t, key);
-                return c ? 'the connection from ' + c.from + ' to ' + c.to + (c.label ? ', "' + c.label + '"' : '') : 'a connection';
+                return c ? T(c.label ? 'diagrams.describe.connectionLabelled' : 'diagrams.describe.connection', { from: c.from, to: c.to, label: c.label }) : T('diagrams.describe.aConnection');
             }
             var s = shapeOf(t, key);
-            return s ? '"' + (s.label || s.id) + '" (' + s.id + ', ' + s.shape.replace(/_/g, ' ') + ')' : key;
+            return s ? T('diagrams.describe.shape', { label: s.label || s.id, id: s.id, shape: s.shape.replace(/_/g, ' ') }) : key;
         }
         function selection() { var t = current(); return t && t.canvas ? t.canvas.selected() : null; }
         function canEdit() { var t = current(); return !!(t && !readOnly(t) && t.kind === 'd2' && t.canvas && !(t.problems && t.problems.length)); }
@@ -1445,7 +1445,7 @@
                 /* The cursor in the text selects quietly: the text pane says
                    where the cursor is, and a screen reader would otherwise
                    hear an announcement at every shape it passes. */
-                if (how !== 'cursor') { say('Selected ' + describe(t, key) + '.'); }
+                if (how !== 'cursor') { say(T('diagrams.status.selected', { what: describe(t, key) })); }
                 var item = isConnection(key) ? connectionOf(t, key) : shapeOf(t, key), at = item && item.places && item.places[0];
                 if (at && cm && how !== 'cursor') {
                     quiet = true;
@@ -1608,7 +1608,7 @@
         var fontBoxes = {}, fontWanted = {}, fontSerial = 0;
         function fontField(which, id, key, label, value, mixed, help) {
             fontWanted[which] = { id: id, key: key, value: value || '', mixed: mixed, help: help };
-            return field(id, label, '<span data-font-place="' + which + '"></span>' + (mixed ? '<p class="form-help">Mixed values</p>' : ''), help);
+            return field(id, label, '<span data-font-place="' + which + '"></span>' + (mixed ? '<p class="form-help">' + T('diagrams.inspector.mixedValues') + '</p>' : ''), help);
         }
         function placeFonts(t) {
             var used = [(t.cvDoc.yavc || {}).font].concat((t.cvDoc.nodes || []).map(function (node) { return (node.yavc || {}).fontFamily; })).filter(function (name) { return typeof name === 'string' && name.trim(); }).map(function (name) { return name.trim(); }).sort();
@@ -1628,7 +1628,7 @@
                 /* The value of a field the person is in is theirs until they leave it. */
                 if (newSelection || document.activeElement !== box.input) { box.input.value = want.value; }
                 box.input.dataset.was = want.value;
-                if (want.mixed) { box.input.setAttribute('data-mixed', 'true'); box.input.placeholder = 'Mixed'; } else { box.input.removeAttribute('data-mixed'); box.input.removeAttribute('placeholder'); }
+                if (want.mixed) { box.input.setAttribute('data-mixed', 'true'); box.input.placeholder = T('common.mixed'); } else { box.input.removeAttribute('data-mixed'); box.input.removeAttribute('placeholder'); }
                 if (want.help) { box.input.setAttribute('aria-describedby', want.id + '-help'); } else { box.input.removeAttribute('aria-describedby'); }
                 if (place) { box.input.removeAttribute('aria-invalid'); place.replaceWith(box.wrap); }
             });
@@ -1648,25 +1648,25 @@
         }
         function segmentField(id, key, label, value, options) {
             return '<fieldset class="form-group dg-choice" id="' + id + '-group"><legend class="form-label" id="' + id + '-label">' + esc(label) + '</legend><div class="seg sm">' +
-                options.map(function (o, i) { return '<button type="button" id="' + id + '-' + i + '" data-set="' + esc(key) + '" value="' + esc(o[0]) + '" data-was="' + esc(value == null ? '__mixed__' : value) + '" aria-label="' + esc(o[1]) + '" title="' + esc(o[1]) + '" aria-pressed="' + (value != null && o[0] === value) + '">' + optionGlyph(o) + '<span>' + esc(o[1]) + '</span></button>'; }).join('') + '</div>' + (value == null ? '<p class="form-help">Mixed values</p>' : '') + '</fieldset>';
+                options.map(function (o, i) { return '<button type="button" id="' + id + '-' + i + '" data-set="' + esc(key) + '" value="' + esc(o[0]) + '" data-was="' + esc(value == null ? '__mixed__' : value) + '" aria-label="' + esc(o[1]) + '" title="' + esc(o[1]) + '" aria-pressed="' + (value != null && o[0] === value) + '">' + optionGlyph(o) + '<span>' + esc(o[1]) + '</span></button>'; }).join('') + '</div>' + (value == null ? '<p class="form-help">' + T('diagrams.inspector.mixedValues') + '</p>' : '') + '</fieldset>';
         }
         function optionGlyph(option) { return option[2] ? '<span class="glyph" data-glyph="' + esc(option[2]) + '" aria-hidden="true"></span>' : ''; }
         function pickerField(id, key, label, value, options) {
             var selected = options.find(function (o) { return o[0] === value; }), mixed = value == null;
             return '<div class="form-group" id="' + id + '-group"><span class="form-label" id="' + id + '-label">' + esc(label) + '</span><div class="menu dg-property-menu-wrap">' +
                 '<button type="button" class="btn menu-btn dg-property-picker" id="' + id + '" popovertarget="' + id + '-menu" aria-haspopup="menu" aria-labelledby="' + id + '-label ' + id + '-value">' +
-                (selected ? optionGlyph(selected) : '') + '<span id="' + id + '-value">' + esc(mixed ? 'Mixed' : selected ? selected[1] : value) + '</span></button>' +
+                (selected ? optionGlyph(selected) : '') + '<span id="' + id + '-value">' + esc(mixed ? T('common.mixed') : selected ? selected[1] : value) + '</span></button>' +
                 '<div class="menu-panel dg-property-menu" id="' + id + '-menu" popover role="menu" aria-labelledby="' + id + '-label">' + options.map(function (o) {
                     return '<button type="button" class="menu-action" role="menuitemradio" aria-checked="' + (value === o[0]) + '" data-set="' + esc(key) + '" data-picker="' + id + '" value="' + esc(o[0]) + '" ' +
                         (mixed ? 'data-mixed="true" ' : '') + 'data-was="' + esc(value == null ? '' : value) + '"><span class="dg-option-content">' + optionGlyph(o) + '<span>' + esc(o[1]) + '</span></span></button>';
-                }).join('') + '</div></div>' + (mixed ? '<p class="form-help">Mixed values</p>' : '') + '</div>';
+                }).join('') + '</div></div>' + (mixed ? '<p class="form-help">' + T('diagrams.inspector.mixedValues') + '</p>' : '') + '</div>';
         }
         function numberField(id, key, label, value, min, max, step) {
             return field(id, label, '<span class="number-field"><input class="form-input" type="number" step="' + (step || 1) + '"' + (min == null ? '' : ' min="' + min + '"') + (max == null ? '' : ' max="' + max + '"') + ' id="' + id + '" data-set="' + esc(key) + '" data-was="' + esc(value || '') + '" value="' + esc(value || '') + '"></span>');
         }
         function colourField(id, key, label, value, fallback, placeholder) {
             if (/^#[a-f0-9]{3}$/i.test(fallback || '')) { fallback = fallback.replace(/([a-f0-9])/ig, '$1$1'); }
-            return window.yavcMdEditor.colourRows([{ id: id, key: key, label: label, value: value || '', fallback: fallback || '#808080', placeholder: placeholder || 'Theme default' }])
+            return window.yavcMdEditor.colourRows([{ id: id, key: key, label: label, value: value || '', fallback: fallback || '#808080', placeholder: placeholder || T('diagrams.inspector.themeDefaultPlaceholder') }])
                 .replace(/data-key="/, 'data-was="' + esc(value || '') + '" data-set="').replace('<div class="form-group md-colour-row">', '<div class="form-group md-colour-row" id="' + id + '-group">');
         }
         function checks(legend, items) {
@@ -1693,44 +1693,44 @@
                 if (inspectedItems === null && el.inspector.children.length === 1 && el.inspector.firstElementChild.classList.contains('dg-inspector-empty')) { return; }
                 if (holdFocus()) { return; }
                 inspectedItems = null;
-                el.inspector.innerHTML = '<p class="dg-inspector-empty" tabindex="-1">Select a shape or a connection to see its settings here.</p>';
+                el.inspector.innerHTML = '<p class="dg-inspector-empty" tabindex="-1">' + T('diagrams.inspector.empty') + '</p>';
                 keyboardToHeading(wasField);
                 return;
             }
             var html;
             if (isConnection(key)) {
                 var c = connectionOf(t, key) || {}, st = c.style || {}, src = c.source || {}, dst = c.target || {};
-                html = '<h3 class="dg-inspector-title" tabindex="-1">Connection</h3><p class="dg-inspector-id">' + esc((c.from || '') + ' to ' + (c.to || '')) + '</p>' +
-                    textField(p + 'label', key, 'Label', c.label) +
-                    field(p + 'arrows', 'Direction', '<div class="dg-row"><span class="form-select-wrap"><select class="form-select" id="' + p + 'arrows" data-arrows data-was="' + esc(c.arrows || '->') + '">' +
+                html = '<h3 class="dg-inspector-title" tabindex="-1">' + T('diagrams.inspector.connection') + '</h3><p class="dg-inspector-id">' + esc(T('diagrams.inspector.fromTo', { from: c.from || '', to: c.to || '' })) + '</p>' +
+                    textField(p + 'label', key, T('diagrams.inspector.label'), c.label) +
+                    field(p + 'arrows', T('diagrams.inspector.direction'), '<div class="dg-row"><span class="form-select-wrap"><select class="form-select" id="' + p + 'arrows" data-arrows data-was="' + esc(c.arrows || '->') + '">' +
                         ARROWS.map(function (a) { return '<option value="' + esc(a[0]) + '"' + (a[0] === (c.arrows || '->') ? ' selected' : '') + '>' + esc(a[1] + ' (' + a[0] + ')') + '</option>'; }).join('') +
-                        '</select></span><button type="button" class="btn btn-sm" id="' + p + 'reverse" data-reverse>Reverse</button></div>') +
-                    selectField(p + 'src', key + '.source-arrowhead.shape', 'Start Arrowhead', src.shape, HEADS) +
-                    textField(p + 'srcl', key + '.source-arrowhead', 'Start Label', src.label) +
-                    selectField(p + 'dst', key + '.target-arrowhead.shape', 'End Arrowhead', dst.shape, HEADS) +
-                    textField(p + 'dstl', key + '.target-arrowhead', 'End Label', dst.label) +
-                    colourField(p + 'stroke', key + '.style.stroke', 'Line Color', st.stroke) +
-                    segmentField(p + 'dash', key + '.style.stroke-dash', 'Line Style', dashOf(st), DASHES) +
-                    numberField(p + 'width', key + '.style.stroke-width', 'Line Width', st['stroke-width'], 1, 15) +
-                    checks('Effects', [[key + '.style.animated', 'Animated', st.animated === 'true']]);
+                        '</select></span><button type="button" class="btn btn-sm" id="' + p + 'reverse" data-reverse>' + esc(T('diagrams.inspector.reverse')) + '</button></div>') +
+                    selectField(p + 'src', key + '.source-arrowhead.shape', T('diagrams.inspector.startArrowhead'), src.shape, HEADS) +
+                    textField(p + 'srcl', key + '.source-arrowhead', T('diagrams.inspector.startLabel'), src.label) +
+                    selectField(p + 'dst', key + '.target-arrowhead.shape', T('diagrams.inspector.endArrowhead'), dst.shape, HEADS) +
+                    textField(p + 'dstl', key + '.target-arrowhead', T('diagrams.inspector.endLabel'), dst.label) +
+                    colourField(p + 'stroke', key + '.style.stroke', T('diagrams.inspector.lineColor'), st.stroke) +
+                    segmentField(p + 'dash', key + '.style.stroke-dash', T('diagrams.inspector.lineStyle'), dashOf(st), DASHES) +
+                    numberField(p + 'width', key + '.style.stroke-width', T('diagrams.inspector.lineWidth'), st['stroke-width'], 1, 15) +
+                    checks(T('diagrams.inspector.effects'), [[key + '.style.animated', T('diagrams.inspector.animated'), st.animated === 'true']]);
             } else {
                 var s = shapeOf(t, key) || {}, ss = s.style || {};
-                html = '<h3 class="dg-inspector-title" tabindex="-1">Shape</h3><p class="dg-inspector-id">' + esc(key) + '</p>' +
-                    textField(p + 'label', key, 'Label', s.label) +
-                    selectField(p + 'kind', key + '.shape', 'Kind', s.shape || 'rectangle', SHAPES) +
-                    colourField(p + 'fill', key + '.style.fill', 'Fill', ss.fill) +
-                    colourField(p + 'stroke', key + '.style.stroke', 'Line Color', ss.stroke) +
-                    segmentField(p + 'dash', key + '.style.stroke-dash', 'Line Style', dashOf(ss), DASHES) +
-                    numberField(p + 'width', key + '.style.stroke-width', 'Line Width', ss['stroke-width'], 1, 15) +
-                    colourField(p + 'font', key + '.style.font-color', 'Text Color', ss['font-color']) +
-                    numberField(p + 'size', key + '.style.font-size', 'Text Size', ss['font-size'], 8, 100) +
-                    checks('Text', [[key + '.style.bold', 'Bold', ss.bold === 'true'], [key + '.style.italic', 'Italic', ss.italic === 'true'], [key + '.style.underline', 'Underline', ss.underline === 'true']]) +
-                    checks('Effects', [[key + '.style.shadow', 'Shadow', ss.shadow === 'true'], [key + '.style.3d', '3D', ss['3d'] === 'true'], [key + '.style.multiple', 'Multiple', ss.multiple === 'true'], [key + '.style.double-border', 'Double Border', ss['double-border'] === 'true']]) +
-                    textField(p + 'icon', key + '.icon', 'Icon', s.icon, 'Give the address of a picture. Diagrams draws only icons written into the diagram, as data: addresses.') +
-                    textField(p + 'link', key + '.link', 'Link', s.link) +
-                    textField(p + 'tip', key + '.tooltip', 'Tooltip', s.tooltip);
+                html = '<h3 class="dg-inspector-title" tabindex="-1">' + T('diagrams.inspector.shape') + '</h3><p class="dg-inspector-id">' + esc(key) + '</p>' +
+                    textField(p + 'label', key, T('diagrams.inspector.label'), s.label) +
+                    selectField(p + 'kind', key + '.shape', T('diagrams.inspector.kind'), s.shape || 'rectangle', SHAPES) +
+                    colourField(p + 'fill', key + '.style.fill', T('diagrams.inspector.fill'), ss.fill) +
+                    colourField(p + 'stroke', key + '.style.stroke', T('diagrams.inspector.lineColor'), ss.stroke) +
+                    segmentField(p + 'dash', key + '.style.stroke-dash', T('diagrams.inspector.lineStyle'), dashOf(ss), DASHES) +
+                    numberField(p + 'width', key + '.style.stroke-width', T('diagrams.inspector.lineWidth'), ss['stroke-width'], 1, 15) +
+                    colourField(p + 'font', key + '.style.font-color', T('diagrams.inspector.textColor'), ss['font-color']) +
+                    numberField(p + 'size', key + '.style.font-size', T('diagrams.inspector.textSize'), ss['font-size'], 8, 100) +
+                    checks(T('diagrams.inspector.text'), [[key + '.style.bold', T('diagrams.inspector.bold'), ss.bold === 'true'], [key + '.style.italic', T('diagrams.inspector.italic'), ss.italic === 'true'], [key + '.style.underline', T('diagrams.inspector.underline'), ss.underline === 'true']]) +
+                    checks(T('diagrams.inspector.effects'), [[key + '.style.shadow', T('diagrams.inspector.shadow'), ss.shadow === 'true'], [key + '.style.3d', T('diagrams.inspector.threeD'), ss['3d'] === 'true'], [key + '.style.multiple', T('diagrams.inspector.multiple'), ss.multiple === 'true'], [key + '.style.double-border', T('diagrams.inspector.doubleBorder'), ss['double-border'] === 'true']]) +
+                    textField(p + 'icon', key + '.icon', T('diagrams.inspector.icon'), s.icon, T('diagrams.inspector.iconHelp')) +
+                    textField(p + 'link', key + '.link', T('diagrams.inspector.link'), s.link) +
+                    textField(p + 'tip', key + '.tooltip', T('diagrams.inspector.tooltip'), s.tooltip);
             }
-            var drawn = (blocked ? '<p class="form-help dg-inspector-blocked" id="' + p + 'blocked">' + (readOnly(t) ? 'This diagram is read-only. Use Save As to make an editable copy.' : 'The text has a mistake in it, so these settings cannot be changed until it is put right.') + '</p>' : '') +
+            var drawn = (blocked ? '<p class="form-help dg-inspector-blocked" id="' + p + 'blocked">' + T(readOnly(t) ? 'diagrams.inspector.readOnly' : 'diagrams.inspector.mistake') + '</p>' : '') +
                 '<fieldset class="dg-inspector-fields" data-inspector="item"' + (blocked ? ' disabled aria-describedby="' + p + 'blocked"' : '') + '>' + html + '</fieldset>';
             var itemsKey = 'd2|' + (t.inspectorSerial || (t.inspectorSerial = ++inspectorSerial)) + '|' + key + '|' + blocked;
             /* A change of the blocked state replaces the controls, since that is a change of what describes them and of whether they
@@ -1758,7 +1758,7 @@
             var l = f.id && el.inspector.querySelector('label[for="' + f.id + '"]');
             if (l) { return l.textContent.trim(); }
             var c = f.closest('label');
-            return c ? c.textContent.trim() : 'setting';
+            return c ? c.textContent.trim() : T('diagrams.inspector.settingFallback');
         }
         /* A change D2 refused is marked at its field, with the reason
            beside it; the next change that works takes the mark away. */
@@ -1789,7 +1789,7 @@
             if (now === (f.getAttribute('data-was') || '')) { return; }
             var name = labelOf(f), finish = function (out, msg) {
                 if (!out) { return; }
-                if (out.problems && out.problems.length) { markField(f, 'D2 would not take that: ' + out.problems[0].message); return; }
+                if (out.problems && out.problems.length) { markField(f, T('diagrams.notice.d2Refused', { message: out.problems[0].message })); return; }
                 f.setAttribute('data-was', now);
                 var segment = f.closest('.seg');
                 if (segment) { segment.querySelectorAll('button').forEach(function (b) { b.dataset.was = now; b.setAttribute('aria-pressed', String(b.value === now)); }); }
@@ -1801,7 +1801,7 @@
             };
             if (f.hasAttribute('data-arrows')) {
                 var arrows = ARROWS.find(function (a) { return a[0] === now; });
-                applyEdit({ op: 'arrows', key: key, value: now }, null, true).then(function (out) { finish(out, 'Made the direction ' + (arrows ? arrows[1].toLowerCase() : now) + '.'); });
+                applyEdit({ op: 'arrows', key: key, value: now }, null, true).then(function (out) { finish(out, T('diagrams.status.madeDirection', { name: arrows ? arrows[1].toLowerCase() : now })); });
                 return;
             }
             var setKey = f.getAttribute('data-set');
@@ -1811,7 +1811,7 @@
                 if (value === '' && !isConnection(key)) { value = lastName(key); }
             } else if (value === '') { value = null; }
             var shown = f.tagName === 'SELECT' && f.selectedOptions[0] ? f.selectedOptions[0].textContent : value;
-            var msg = f.type === 'checkbox' ? 'Turned ' + name + (value ? ' on.' : ' off.') : value == null ? 'Took the ' + name.toLowerCase() + ' away.' : 'Set the ' + name.toLowerCase() + ' to ' + shown + '.';
+            var msg = f.type === 'checkbox' ? T(value ? 'diagrams.status.turnedOn' : 'diagrams.status.turnedOff', { name: name }) : value == null ? T('diagrams.status.tookAway', { name: name.toLowerCase() }) : T('diagrams.status.setTo', { name: name.toLowerCase(), value: shown });
             applyEdit({ op: 'set', key: setKey, value: value }, key, true).then(function (out) { finish(out, msg); });
         }
         el.inspector.addEventListener('input', function (e) { if (e.target.matches('textarea.dg-grow')) { growText(e.target, 0, 240); } });
@@ -1838,7 +1838,7 @@
             if (!e.target.closest('[data-reverse]')) { return; }
             var t = current(), key = selection(), c = t && connectionOf(t, key);
             if (!c || !canEdit()) { return; }
-            applyEdit({ op: 'reconnect', key: key, from: c.to, to: c.from }).then(function (out) { done(out, 'Reversed it; it now goes from ' + c.to + ' to ' + c.from + '.'); });
+            applyEdit({ op: 'reconnect', key: key, from: c.to, to: c.from }).then(function (out) { done(out, T('diagrams.status.reversed', { from: c.to, to: c.from })); });
         });
         function toggleInspector() {
             settings.inspector = !settings.inspector;
@@ -1875,7 +1875,7 @@
             if (!t || t.kind !== 'd2') { return null; }
             if (readOnly(t)) { say(mutationWhy(t), 'info'); return null; }
             var original = t.text;
-            if (t.problems && t.problems.length) { say('The text has a mistake in it, so the drawing cannot be changed. Put the mistake right first.', 'warn'); return null; }
+            if (t.problems && t.problems.length) { say(T('diagrams.notice.drawingMistake'), 'warn'); return null; }
             var out;
             try {
                 var E = await d2();
@@ -1886,11 +1886,11 @@
                 }
                 out = await E.call('edit', Object.assign({ text: t.text }, req));
             } catch (err) {
-                say('The change could not be made, because the diagram engine failed: ' + ((err && err.message) || err), 'problem');
+                say(T('diagrams.notice.engineFailed', { error: (err && err.message) || err }), 'problem');
                 return null;
             }
             if (!out) { return null; }
-            if (out.problems && out.problems.length) { if (!quiet) { say('That change could not be made. ' + out.problems[0].message, 'warn'); } return out; }
+            if (out.problems && out.problems.length) { if (!quiet) { say(T('diagrams.notice.changeFailed', { message: out.problems[0].message }), 'warn'); } return out; }
             if (destroyed || t !== current() || t.text !== original || readOnly(t)) { return null; }
             /* A change that worked puts right whatever a refused one said. */
             say('', 'warn');
@@ -1904,7 +1904,7 @@
         }
         function done(out, msg) {
             if (!out || (out.problems && out.problems.length)) { return; }
-            say(msg + (out.rewrote ? ' D2 also wrote the whole text in its own layout, as the first change on the drawing does; Undo puts it back as it was.' : ''));
+            say(msg + (out.rewrote ? ' ' + T('diagrams.status.rewrote') : ''));
         }
         function lastName(key) { var m = /([^.]+)$/.exec(key || ''); return m ? m[1] : key; }
         /* The palette's choice: null for Select, or a kind of shape. */
@@ -1927,7 +1927,7 @@
             var kind = tool || 'rectangle';
             setTool(null);
             return applyEdit({ op: 'create', key: (container ? container + '.' : '') + 'item', shape: kind }).then(function (out) {
-                if (out && out.key) { done(out, 'Placed ' + out.key + (container ? ' inside ' + container : '') + '. Press Enter to give it a label.'); }
+                if (out && out.key) { done(out, container ? T('diagrams.status.placedInside', { key: out.key, container: container }) : T('diagrams.status.placed', { key: out.key })); }
             });
         }
         /* A drag on the drawing: a connection dragged out from a shape's
@@ -1938,11 +1938,11 @@
         function dropped(d) {
             if (!canEdit()) { return; }
             if (d.kind === 'connect') {
-                if (d.to === d.from) { say('A connection needs another shape at its far end.'); return; }
+                if (d.to === d.from) { say(T('diagrams.notice.needFarEnd')); return; }
                 var kind = tool || 'rectangle';
                 setTool(null);
                 applyEdit({ op: 'create', key: d.from + ' -> ' + (d.to || freeName('')), shape: d.to ? '' : kind }).then(function (out) {
-                    done(out, 'Connected ' + d.from + ' to ' + (d.to || 'a new shape') + '. Press Enter to label the connection.');
+                    done(out, d.to ? T('diagrams.status.connected', { from: d.from, to: d.to }) : T('diagrams.status.connectedNew', { from: d.from }));
                 });
                 return;
             }
@@ -1952,7 +1952,7 @@
             var to = (container ? container + '.' : '') + lastName(key);
             if (!key || to === key) { return; }
             applyEdit({ op: 'move', key: key, to: to, descendants: true }).then(function (out) {
-                done(out, 'Moved ' + key + (container ? ' into ' + container : ' out to the top') + '. Undo puts it back.');
+                done(out, container ? T('diagrams.status.movedInto', { key: key, container: container }) : T('diagrams.status.movedOut', { key: key }));
             });
         }
         /* Move Into, the keyboard's way to what a drag onto a container
@@ -1963,11 +1963,11 @@
             if (!key || isConnection(key) || !canEdit()) { return; }
             var original = t.text;
             var names = ((t.outline && t.outline.shapes) || []).map(function (s) { return s.id; }).filter(function (id) { return id !== key && id.indexOf(key + '.') !== 0; });
-            if (!names.length) {say('There are no other shapes to move into.',true);return;}
-            window.yavcDialog.askText('Move Into a Shape', 'Container', '', {
-                okLabel: 'Move',signal:lifetime.signal,choices:names.map(function (id) {return [id,id];}),
-                help: 'Move ' + key + ' into this shape. The destination becomes a container.',
-                validate: function (v) { return t!==current() || t.text!==original ? 'The diagram changed. Close and reopen this form.' : names.indexOf(v) < 0 ? 'Choose a shape in this diagram.' : null; }
+            if (!names.length) {say(T('diagrams.notice.noMoveTargets'),true);return;}
+            window.yavcDialog.askText(T('diagrams.dialog.moveInto.title'), T('diagrams.dialog.moveInto.container'), '', {
+                okLabel: T('diagrams.dialog.moveInto.ok'),signal:lifetime.signal,choices:names.map(function (id) {return [id,id];}),
+                help: T('diagrams.dialog.moveInto.help', { key: key }),
+                validate: function (v) { return t!==current() || t.text!==original ? T('diagrams.notice.changedReopenForm') : names.indexOf(v) < 0 ? T('diagrams.dialog.moveInto.choose') : null; }
             }).then(function (v) { if (v && !destroyed && t === current() && t.text === original && !readOnly(t)) { moveTo(key, v); } });
         }
         /* The next free name for a new shape in a container ('' for the
@@ -1989,7 +1989,7 @@
             /* A new shape is called item, which D2 numbers when it is taken;
                shape would be D2's own keyword, which it renames. */
             return applyEdit({ op: 'create', key: parent + 'item', shape: kind }).then(function (out) {
-                if (out && out.key) { done(out, 'Added ' + out.key + '. Press Enter to give it a label, or F2 to rename it.'); }
+                if (out && out.key) { done(out, T('diagrams.status.added', { key: out.key })); }
             });
         }
         function editLabel(key) {
@@ -2000,13 +2000,13 @@
             var item = isConnection(key) ? connectionOf(t, key) : shapeOf(t, key);
             var now = item ? (item.label || '') : '';
             var conn = isConnection(key);
-            window.yavcDialog.askText(conn ? 'The Connection\'s Label' : 'The Shape\'s Label', 'Label', now, {
-                okLabel: 'Apply',signal:lifetime.signal,multiline:true,
-                help: conn ? 'The words shown on the connection. Leave it empty for none.' : 'The words shown on the shape. Leave it empty to show its name, ' + lastName(key) + '.',
-                validate: function (v) { return destroyed || t!==current() || t.text!==original || readOnly(t) ? 'The diagram changed. Close and reopen this form.' : /[{}]/.test(v) ? 'A label cannot hold a brace, { or }.' : null; }
+            window.yavcDialog.askText(T(conn ? 'diagrams.dialog.label.connectionTitle' : 'diagrams.dialog.label.shapeTitle'), T('diagrams.inspector.label'), now, {
+                okLabel: T('diagrams.dialog.label.ok'),signal:lifetime.signal,multiline:true,
+                help: conn ? T('diagrams.dialog.label.connectionHelp') : T('diagrams.dialog.label.shapeHelp', { name: lastName(key) }),
+                validate: function (v) { return destroyed || t!==current() || t.text!==original || readOnly(t) ? T('diagrams.notice.changedReopenForm') : /[{}]/.test(v) ? T('diagrams.dialog.label.brace', { open: '{', close: '}' }) : null; }
             }).then(function (v) {
                 if (v == null || v === now || destroyed || t !== current() || t.text !== original || readOnly(t)) { return; }
-                applyEdit({ op: 'set', key: key, value: v === '' ? (conn ? '' : lastName(key)) : v }).then(function (out) { done(out, 'Set the label.'); });
+                applyEdit({ op: 'set', key: key, value: v === '' ? (conn ? '' : lastName(key)) : v }).then(function (out) { done(out, T('diagrams.status.setLabel')); });
             });
         }
         function renameShape() {
@@ -2015,33 +2015,33 @@
             var t = current(), parent = key.indexOf('.') >= 0 ? key.replace(/\.[^.]*$/, '') : '';
             var original = t.text;
             var siblings = ((t.outline && t.outline.shapes) || []).filter(function (s) { return (s.parent || '') === parent && s.id !== key; }).map(function (s) { return lastName(s.id).toLowerCase(); });
-            window.yavcDialog.askText('Rename the Shape', 'Name', lastName(key), {
-                okLabel: 'Rename',signal:lifetime.signal,
-                help: 'The name the text and every connection use for it. Its label, the words shown, stays as it is.',
+            window.yavcDialog.askText(T('diagrams.dialog.rename.title'), T('diagrams.dialog.rename.name'), lastName(key), {
+                okLabel: T('diagrams.dialog.rename.ok'),signal:lifetime.signal,
+                help: T('diagrams.dialog.rename.help'),
                 validate: function (v) {
-                    if(destroyed || t!==current() || t.text!==original || readOnly(t))return 'The diagram changed. Close and reopen this form.';
-                    if (!v) { return 'A shape needs a name.'; }
-                    if (/[.:;{}()\[\]<>|`'"#&*$@\\]/.test(v) || /->|<-|--/.test(v)) { return 'A name cannot hold a dot, a colon, a brace, a bracket, an arrow, a quote or # & * $ @ |.'; }
-                    if (RESERVED.indexOf(v.toLowerCase()) >= 0) { return v + ' is one of D2\'s own words, so it cannot name a shape.'; }
-                    if (siblings.indexOf(v.toLowerCase()) >= 0) { return 'Another shape here is called ' + v + ' already.'; }
+                    if(destroyed || t!==current() || t.text!==original || readOnly(t))return T('diagrams.notice.changedReopenForm');
+                    if (!v) { return T('diagrams.dialog.rename.needName'); }
+                    if (/[.:;{}()\[\]<>|`'"#&*$@\\]/.test(v) || /->|<-|--/.test(v)) { return T('diagrams.dialog.rename.badChars'); }
+                    if (RESERVED.indexOf(v.toLowerCase()) >= 0) { return T('diagrams.dialog.rename.reserved', { name: v }); }
+                    if (siblings.indexOf(v.toLowerCase()) >= 0) { return T('diagrams.dialog.rename.taken', { name: v }); }
                     return null;
                 }
             }).then(function (v) {
                 if (v == null || v === lastName(key) || destroyed || t !== current() || t.text !== original || readOnly(t)) { return; }
-                applyEdit({ op: 'rename', key: key, name: v }).then(function (out) { done(out, 'Renamed ' + key + ' to ' + v + '.'); });
+                applyEdit({ op: 'rename', key: key, name: v }).then(function (out) { done(out, T('diagrams.status.renamed', { from: key, to: v })); });
             });
         }
         function setShape(type) {
             var key = selection();
             if (!key || isConnection(key)) { return; }
-            applyEdit({ op: 'set', key: key + '.shape', value: type === 'rectangle' ? null : type }).then(function (out) { done(out, 'Made it a ' + type.replace(/_/g, ' ') + '.'); });
+            applyEdit({ op: 'set', key: key + '.shape', value: type === 'rectangle' ? null : type }).then(function (out) { done(out, T('diagrams.status.madeShape', { shape: type.replace(/_/g, ' ') })); });
         }
         function deleteSelected() {
             var key = selection();
             if (!key || !canEdit()) { return; }
             var what = describe(current(), key);
             applyEdit({ op: 'delete', key: key }).then(function (out) {
-                done(out, 'Deleted ' + what + '. Undo brings it back.');
+                done(out, T('diagrams.status.deleted', { what: what }));
             });
         }
         /* Connect: the selected shape is one end, and the next shape chosen
@@ -2049,11 +2049,11 @@
         var connecting = null;
         function startConnect() {
             var key = selection();
-            if (!key || isConnection(key) || !canEdit()) { say('Select the shape to connect from first.'); return; }
+            if (!key || isConnection(key) || !canEdit()) { say(T('diagrams.notice.selectConnectFrom')); return; }
             connecting = key;
             root.classList.add('dg-connecting');
             el.stage.focus({ preventScroll: true });
-            say('Connecting from ' + describe(current(), key) + '.');
+            say(T('diagrams.status.connectingFrom', { what: describe(current(), key) }));
             commandsChanged();
         }
         function stopConnect(msg) {
@@ -2064,11 +2064,11 @@
         }
         function pickEnd(key) {
             if (!connecting) { return false; }
-            if (isConnection(key)) { say('A connection needs a target shape.',true); return true; }
+            if (isConnection(key)) { say(T('diagrams.notice.needTarget'),true); return true; }
             var from = connecting;
             stopConnect(null);
             applyEdit({ op: 'create', key: from + ' -> ' + key }).then(function (out) {
-                done(out, 'Connected ' + from + ' to ' + key + '. Press Enter to label the connection.');
+                done(out, T('diagrams.status.connected', { from: from, to: key }));
             });
             return true;
         }
@@ -2079,11 +2079,11 @@
             var t = current();
             if (t && t.cv && e.target === el.stage) { canvasKey(e); return; }
             if (!t || !t.canvas || e.target !== el.stage || e.defaultPrevented || e.isComposing || t.outlineText !== t.text || (t.problems || []).length) { return; }
-            if (connecting && e.key === 'Escape') { e.preventDefault(); stopConnect('Stopped connecting.'); return; }
-            if (tool && e.key === 'Escape') { e.preventDefault(); setTool(null); say('Back to Select.'); return; }
+            if (connecting && e.key === 'Escape') { e.preventDefault(); stopConnect(T('diagrams.status.stoppedConnecting')); return; }
+            if (tool && e.key === 'Escape') { e.preventDefault(); setTool(null); say(T('diagrams.status.backToSelect')); return; }
             if (connecting && e.key === 'Enter') {
                 e.preventDefault();
-                if (selection() && selection() !== connecting) { pickEnd(selection()); } else { say('Move to the shape to connect to, then press Enter; Escape stops.'); }
+                if (selection() && selection() !== connecting) { pickEnd(selection()); } else { say(T('diagrams.status.moveToConnect')); }
                 return;
             }
             if (t.canvas.onKey(e)) { e.preventDefault(); return; }
