@@ -28,6 +28,7 @@
    Fonts are the page's own, as they are in a window. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     if (window.yavcDiagramPicture) { return; }
     var here = new URL('.', document.currentScript.src), MAX_TEXT = 2 * 1024 * 1024, MAX_SIDE = 32768, MAX_SVG = 16 * 1024 * 1024;
     /* The palette canvas-embed.js draws a canvas with in a document. */
@@ -40,23 +41,23 @@
         }
         return scripts[path];
     }
-    function stopped(signal) { if (signal && signal.aborted) { throw new DOMException('The picture was cancelled.', 'AbortError'); } }
+    function stopped(signal) { if (signal && signal.aborted) { throw new DOMException(tr('diagrams.kit.pict.cancelled', null, 'The picture was cancelled.'), 'AbortError'); } }
     function sized(out) {
-        if (!Number.isFinite(out.width) || !Number.isFinite(out.height) || out.width < 1 || out.height < 1 || out.width > MAX_SIDE || out.height > MAX_SIDE || out.svg.length > MAX_SVG) { throw new Error('The diagram is too large to make a picture of.'); }
+        if (!Number.isFinite(out.width) || !Number.isFinite(out.height) || out.width < 1 || out.height < 1 || out.width > MAX_SIDE || out.height > MAX_SIDE || out.svg.length > MAX_SVG) { throw new Error(tr('diagrams.kit.pict.large', null, 'The diagram is too large to make a picture of.')); }
         return out;
     }
 
     async function canvas(request) {
         var J = await load('jcanvas.js', function () { return window.yavcCanvas; });
         var parsed = J.read(request.text), mistake = parsed.problems.find(function (p) { return !p.warning; });
-        if (!parsed.doc || mistake) { throw new Error(mistake ? mistake.message : 'The canvas could not be read.'); }
+        if (!parsed.doc || mistake) { throw new Error(mistake ? mistake.message : tr('diagrams.kit.canvasUnreadable', null, 'The canvas could not be read.')); }
         var read = { pictures: {}, problems: [] };
         if (parsed.doc.nodes.some(J.isPicture)) {
             var reader = await load('canvas-pictures.js', function () { return window.yavcCanvasPictures; });
             read = await reader.collect(parsed.doc, typeof request.pictures === 'function' ? request.pictures : null, { signal: request.signal, canvas: J });
         }
         stopped(request.signal);
-        var out = J.render(parsed.doc, { palette: PAPER, pad: 24, title: 'Canvas diagram', pictures: read.pictures });
+        var out = J.render(parsed.doc, { palette: PAPER, pad: 24, title: tr('diagrams.kit.pict.canvasTitle', null, 'Canvas diagram'), pictures: read.pictures });
         return { svg: out.svg, width: out.width, height: out.height, problems: read.problems.slice() };
     }
 
@@ -67,9 +68,9 @@
         stopped(request.signal);
         if (!out || out.problems && out.problems.length) {
             var first = out && out.problems[0];
-            throw new Error(first ? (first.line > 0 ? 'Line ' + first.line + ': ' : '') + first.message : 'The diagram engine gave no drawing.');
+            throw new Error(first ? (first.line > 0 ? tr('diagrams.kit.line', { line: first.line }, 'Line {line}:') + ' ' : '') + first.message : tr('diagrams.kit.pict.noDrawing', null, 'The diagram engine gave no drawing.'));
         }
-        var problems = out.icons && out.icons.length ? [out.icons.length === 1 ? 'One icon from another site was left out of this diagram.' : out.icons.length + ' icons from other sites were left out of this diagram.'] : [];
+        var problems = out.icons && out.icons.length ? [out.icons.length === 1 ? tr('diagrams.kit.iconsOne', null, 'One icon from another site was left out of this diagram.') : tr('diagrams.kit.iconsMany', { count: out.icons.length }, '{count} icons from other sites were left out of this diagram.')] : [];
         return { svg: engine.sized(out.svg, out.width, out.height), width: out.width, height: out.height, problems: problems };
     }
 
@@ -86,7 +87,7 @@
             var drawn = await K.drawMermaid(stage, request.text, { paper: true, report: false });
             stopped(request.signal);
             var svg = stage.querySelector('svg');
-            if (drawn.problem || !svg) { throw new Error(drawn.problem || 'Mermaid gave no drawing.'); }
+            if (drawn.problem || !svg) { throw new Error(drawn.problem || tr('diagrams.kit.pict.noMermaid', null, 'Mermaid gave no drawing.')); }
             var box = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width ? svg.viewBox.baseVal : svg.getBoundingClientRect();
             var width = Math.ceil(box.width), height = Math.ceil(box.height);
             svg.setAttribute('width', width); svg.setAttribute('height', height);
@@ -105,12 +106,12 @@
                 try {
                     var surface = document.createElement('canvas');
                     surface.width = Math.max(1, Math.round(out.width * scale)); surface.height = Math.max(1, Math.round(out.height * scale));
-                    if (surface.width > MAX_SIDE || surface.height > MAX_SIDE) { throw new Error('The diagram is too large for a picture at this scale.'); }
+                    if (surface.width > MAX_SIDE || surface.height > MAX_SIDE) { throw new Error(tr('diagrams.kit.pict.scale', null, 'The diagram is too large for a picture at this scale.')); }
                     surface.getContext('2d').drawImage(image, 0, 0, surface.width, surface.height);
-                    surface.toBlob(function (blob) { if (blob) { resolve(blob); } else { reject(new Error('The browser could not make the picture.')); } }, 'image/png');
-                } catch (error) { reject(new Error('The browser could not make a PNG of this drawing. Ask for SVG.')); }
+                    surface.toBlob(function (blob) { if (blob) { resolve(blob); } else { reject(new Error(tr('diagrams.kit.pict.browser', null, 'The browser could not make the picture.'))); } }, 'image/png');
+                } catch (error) { reject(new Error(tr('diagrams.kit.pict.png', null, 'The browser could not make a PNG of this drawing. Ask for SVG.'))); }
             };
-            image.onerror = function () { reject(new Error('The drawing could not be read as a picture.')); };
+            image.onerror = function () { reject(new Error(tr('diagrams.kit.pict.unreadable', null, 'The drawing could not be read as a picture.'))); };
             var svg = out.svg;
             if (!/<svg[^>]*\swidth=/.test(svg)) { svg = svg.replace(/<svg\b/, '<svg width="' + out.width + '" height="' + out.height + '"'); }
             image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

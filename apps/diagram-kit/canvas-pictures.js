@@ -14,6 +14,7 @@
    window.yavcCanvas. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     var MAX_PICTURES = 64, MAX_FILE = 1024 * 1024, MAX_TOTAL = 8 * 1024 * 1024, DEADLINE = 10000;
     var KINDS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
     function starts(bytes, at, values) { return values.every(function (v, i) { return bytes[at + i] === v; }); }
@@ -45,13 +46,13 @@
     }
     async function fetched(address, signal) {
         var url = new URL(address, location.href);
-        if (!/^https?:$/.test(url.protocol) || url.origin !== location.origin || url.username || url.password) { throw new Error('the host gave an address outside this application'); }
+        if (!/^https?:$/.test(url.protocol) || url.origin !== location.origin || url.username || url.password) { throw new Error(tr('diagrams.kit.pic.outside', null, 'the host gave an address outside this application')); }
         var response = await fetch(url.href, { credentials: 'same-origin', redirect: 'error', signal: signal });
-        if (!response.ok) { throw new Error('the host returned status ' + response.status); }
-        if (Number(response.headers.get('Content-Length')) > MAX_FILE) { throw new Error('it is larger than 1 MiB'); }
+        if (!response.ok) { throw new Error(tr('diagrams.kit.pic.status', { status: response.status }, 'the host returned status {status}')); }
+        if (Number(response.headers.get('Content-Length')) > MAX_FILE) { throw new Error(tr('diagrams.kit.pic.large', null, 'it is larger than 1 MiB')); }
         if (!response.body || !response.body.getReader) {
             var whole = new Uint8Array(await response.arrayBuffer());
-            if (whole.length > MAX_FILE) { throw new Error('it is larger than 1 MiB'); }
+            if (whole.length > MAX_FILE) { throw new Error(tr('diagrams.kit.pic.large', null, 'it is larger than 1 MiB')); }
             return whole;
         }
         var reader = response.body.getReader(), parts = [], size = 0;
@@ -59,7 +60,7 @@
             var got = await reader.read();
             if (got.done) { break; }
             size += got.value.length;
-            if (size > MAX_FILE) { await reader.cancel(); throw new Error('it is larger than 1 MiB'); }
+            if (size > MAX_FILE) { await reader.cancel(); throw new Error(tr('diagrams.kit.pic.large', null, 'it is larger than 1 MiB')); }
             parts.push(got.value);
         }
         var bytes = new Uint8Array(size), at = 0;
@@ -67,14 +68,14 @@
         return bytes;
     }
     async function one(path, source, signal) {
-        if (path.length > 4096 || /[\x00-\x1f\x7f\\]/.test(path) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) { throw new Error('its path is not a path to a file'); }
+        if (path.length > 4096 || /[\x00-\x1f\x7f\\]/.test(path) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) { throw new Error(tr('diagrams.kit.pic.path', null, 'its path is not a path to a file')); }
         var found = await source(path);
-        if (signal.aborted) { throw new Error('the reading was ended'); }
-        if (!found) { throw new Error('it was not found'); }
+        if (signal.aborted) { throw new Error(tr('diagrams.kit.pic.ended', null, 'the reading was ended')); }
+        if (!found) { throw new Error(tr('diagrams.kit.pic.notFound', null, 'it was not found')); }
         var bytes = found.bytes ? (found.bytes instanceof Uint8Array ? found.bytes : new Uint8Array(found.bytes)) : await fetched(found.url, signal);
-        if (bytes.length > MAX_FILE) { throw new Error('it is larger than 1 MiB'); }
+        if (bytes.length > MAX_FILE) { throw new Error(tr('diagrams.kit.pic.large', null, 'it is larger than 1 MiB')); }
         var type = kindOf(bytes, path);
-        if (!type) { throw new Error('it is not the kind of picture its name says'); }
+        if (!type) { throw new Error(tr('diagrams.kit.pic.kind', null, 'it is not the kind of picture its name says')); }
         return { href: 'data:' + type + ';base64,' + base64(bytes), size: bytes.length };
     }
     async function collect(doc, source, opts) {
@@ -82,20 +83,20 @@
         var J = opts.canvas || window.yavcCanvas, paths = [], pictures = {}, problems = [];
         doc.nodes.forEach(function (n) { if (J.isPicture(n) && !(J.embedded && J.embedded(n)) && paths.indexOf(n.file) < 0) { paths.push(n.file); } });
         if (!paths.length) { return { pictures: pictures, problems: problems }; }
-        if (typeof source !== 'function') { return { pictures: pictures, problems: ['This application has not given canvases a way to read pictures, so each picture is shown by its name.'] }; }
-        if (paths.length > MAX_PICTURES) { problems.push('A canvas draws at most ' + MAX_PICTURES + ' different pictures, and this one has ' + paths.length + '. The rest are shown by name.'); paths = paths.slice(0, MAX_PICTURES); }
+        if (typeof source !== 'function') { return { pictures: pictures, problems: [tr('diagrams.kit.pic.noReader', null, 'This application has not given canvases a way to read pictures, so each picture is shown by its name.')] }; }
+        if (paths.length > MAX_PICTURES) { problems.push(tr('diagrams.kit.pic.tooMany', { max: MAX_PICTURES, count: paths.length }, 'A canvas draws at most {max} different pictures, and this one has {count}. The rest are shown by name.')); paths = paths.slice(0, MAX_PICTURES); }
         var life = new AbortController(), timer = setTimeout(function () { life.abort(); }, DEADLINE);
         function ended() { life.abort(); }
         if (opts.signal) { if (opts.signal.aborted) { life.abort(); } else { opts.signal.addEventListener('abort', ended, { once: true }); } }
         try {
             var read = await Promise.all(paths.map(function (path) {
-                return one(path, source, life.signal).then(function (picture) { return { path: path, picture: picture }; }, function (err) { return { path: path, why: life.signal.aborted ? 'it was not read in time' : (err && err.message) || String(err) }; });
+                return one(path, source, life.signal).then(function (picture) { return { path: path, picture: picture }; }, function (err) { return { path: path, why: life.signal.aborted ? tr('diagrams.kit.pic.late', null, 'it was not read in time') : (err && err.message) || String(err) }; });
             }));
             var total = 0;
             read.forEach(function (r) {
-                if (r.picture && total + r.picture.size > MAX_TOTAL) { r.why = 'the pictures of a canvas may be 8 MiB together'; r.picture = null; }
+                if (r.picture && total + r.picture.size > MAX_TOTAL) { r.why = tr('diagrams.kit.pic.total', null, 'the pictures of a canvas may be 8 MiB together'); r.picture = null; }
                 if (r.picture) { total += r.picture.size; pictures[r.path] = r.picture.href; }
-                else { problems.push('The picture ' + r.path + ' is shown by its name, because ' + r.why + '.'); }
+                else { problems.push(tr('diagrams.kit.pic.byName', { path: r.path, why: r.why }, 'The picture {path} is shown by its name, because {why}.')); }
             });
         } finally { clearTimeout(timer); if (opts.signal) { opts.signal.removeEventListener('abort', ended); } }
         return { pictures: pictures, problems: problems };

@@ -27,6 +27,7 @@
    this script's address a version, which theirs take too. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     if (window.yavcD2Engine) { return; }
     var here = (document.currentScript && document.currentScript.src) || '/applets/diagram-kit/d2.js';
     var base = here.split('?')[0].replace(/[^/]*$/, ''), stamp = here.indexOf('?') >= 0 ? here.slice(here.indexOf('?')) : '';
@@ -46,7 +47,7 @@
 
     function fetchCompiled(url) {
         return fetch(url, { credentials: 'same-origin' }).then(function (r) {
-            if (!r.ok) { throw new Error('the diagram engine could not be fetched (' + r.status + ')'); }
+            if (!r.ok) { throw new Error(tr('diagrams.kit.d2.fetch', { status: r.status }, 'the diagram engine could not be fetched ({status})')); }
             return r.arrayBuffer();
         }).then(function (bytes) { return WebAssembly.compile(bytes); });
     }
@@ -68,13 +69,13 @@
         workerReady = compiledEngine().then(function (module) {
             return new Promise(function (resolve, reject) {
                 var w = new Worker(base + 'worker.js' + stamp);
-                var timer = setTimeout(function () { w.terminate(); reject(new Error('the diagram engine did not start in time')); }, LIMIT_MS);
+                var timer = setTimeout(function () { w.terminate(); reject(new Error(tr('diagrams.kit.d2.slow', null, 'the diagram engine did not start in time'))); }, LIMIT_MS);
                 w.onmessage = function (e) {
                     var m = e.data || {};
                     if (m.type === 'ready') { clearTimeout(timer); w.onmessage = onResult; worker = w; resolve(w); }
-                    else if (m.type === 'failed') { clearTimeout(timer); w.terminate(); reject(new Error(m.error || 'the diagram engine did not start')); }
+                    else if (m.type === 'failed') { clearTimeout(timer); w.terminate(); reject(new Error(m.error || tr('diagrams.kit.d2.noStart', null, 'the diagram engine did not start'))); }
                 };
-                w.onerror = function (e) { clearTimeout(timer); w.terminate(); reject(new Error((e && e.message) || 'the diagram engine could not start')); };
+                w.onerror = function (e) { clearTimeout(timer); w.terminate(); reject(new Error((e && e.message) || tr('diagrams.kit.d2.cannotStart', null, 'the diagram engine could not start'))); };
                 w.postMessage({ type: 'init', engine: module, scripts: { go: new URL(base + 'wasm_exec.js' + stamp, location.href).href } });
             });
         });
@@ -91,7 +92,7 @@
             if (busy !== job) { return; }
             job.timer = setTimeout(function () {
                 stopWorker();
-                finish(job, null, new Error('The diagram took longer than ' + (LIMIT_MS / 1000) + ' seconds to draw, so drawing it was stopped.'));
+                finish(job, null, new Error(tr('diagrams.kit.d2.timeout', { seconds: LIMIT_MS / 1000 }, 'The diagram took longer than {seconds} seconds to draw, so drawing it was stopped.')));
             }, LIMIT_MS);
             w.postMessage({ type: 'call', id: job.id, name: job.name, arg: job.arg });
         }, function (err) { finish(job, null, err); });
@@ -200,11 +201,11 @@
        person types. */
     function showProblems(place, problems) {
         var first = problems[0] || { message: 'unknown' };
-        var where = first.line > 0 ? 'Line ' + first.line + ': ' : '';
-        var more = problems.length > 1 ? ' (and ' + (problems.length - 1) + ' more)' : '';
+        var where = first.line > 0 ? tr('diagrams.kit.line', { line: first.line }, 'Line {line}:') + ' ' : '';
+        var more = problems.length > 1 ? ' ' + tr('diagrams.kit.andMore', { count: problems.length - 1 }, '(and {count} more)') : '';
         var ref = place.firstElementChild;
         if (!ref) { ref = document.createElement('span'); place.appendChild(ref); }
-        window.yavcUtil.notice(ref, 'The diagram could not be drawn. ' + where + first.message + more, 'problem');
+        window.yavcUtil.notice(ref, tr('diagrams.kit.drawFailed', null, 'The diagram could not be drawn.') + ' ' + where + first.message + more, 'problem');
     }
 
     /* D2's drawing has a viewBox and no size of its own. A browser gives such a picture in an img a natural size of 300 by 150 at most,
@@ -244,7 +245,7 @@
             loading = document.createElement('div');
             loading.className = 'loading';
             loading.setAttribute('role', 'status');
-            loading.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + (worker ? 'Drawing the diagram…' : 'Starting the diagram engine, which takes a few seconds the first time…') + '</span>';
+            loading.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + (worker ? tr('diagrams.kit.d2.drawing', null, 'Drawing the diagram…') : tr('diagrams.kit.d2.starting', null, 'Starting the diagram engine, which takes a few seconds the first time…')) + '</span>';
             place.insertBefore(loading, place.firstChild);
         }, 400);
         function settled() { clearTimeout(cue); if (loading) { loading.remove(); loading = null; } }
@@ -258,7 +259,7 @@
             img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sized(out.svg, out.width, out.height));
             img.width = out.width;
             img.height = out.height;
-            img.alt = opts.alt || 'A diagram drawn from D2 source';
+            img.alt = opts.alt || tr('diagrams.kit.d2.alt', null, 'A diagram drawn from D2 source');
             place.replaceChildren(img);
             place.classList.remove('sc-diagram-stale');
             place.classList.add('ed-diagram');
@@ -267,14 +268,14 @@
                diagram; on a slide, which an audience sees, they are a quiet
                line under it. */
             if (out.icons && out.icons.length) {
-                var words = out.icons.length === 1 ? 'One icon from another site was left out of this diagram.' : out.icons.length + ' icons from other sites were left out of this diagram.';
+                var words = out.icons.length === 1 ? tr('diagrams.kit.iconsOne', null, 'One icon from another site was left out of this diagram.') : tr('diagrams.kit.iconsMany', { count: out.icons.length }, '{count} icons from other sites were left out of this diagram.');
                 if (place.closest('.deck-slide')) {
                     var note = document.createElement('p');
                     note.className = 'sc-diagram-note';
                     note.textContent = words;
                     place.appendChild(note);
                 } else {
-                    window.yavcUtil.notice(img, words + ' Diagrams draws only icons written into the diagram itself.', 'warn');
+                    window.yavcUtil.notice(img, words + ' ' + tr('diagrams.kit.iconsRule', null, 'Diagrams draws only icons written into the diagram itself.'), 'warn');
                 }
             }
             return out;
