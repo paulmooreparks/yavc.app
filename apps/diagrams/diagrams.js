@@ -16,6 +16,11 @@
     var esc = window.yavcUtil.esc, loadScript = window.yavcUtil.loadScript, versioned = window.yavcUtil.versioned;
     var packageBase = new URL('.', document.currentScript.src);
     function asset(path) { return new URL('../' + path, packageBase).href; }
+    /* Every word a person reads comes from locales/en.json, or the language of the window, through the shared helper
+       (apps/content-kit/i18n.js). T(key, vars) gives the message with {name} placeholders filled; the helper is ready
+       (its English catalog loaded) before init runs, so T never returns an empty string. */
+    var i18n = null;
+    function T(key, vars) { return i18n.t(key, vars); }
 
     /* The shared parts, each loaded once: the editing kit (CodeMirror, its
        theme and Mermaid), the colouring for D2 and Mermaid, and the D2
