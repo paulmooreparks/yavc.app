@@ -14,7 +14,7 @@ test('without a host the applet reads its own en.json',async()=>{
     assert.equal(t.t('n.pages',{count:0}),'No pages');assert.equal(t.t('n.pages',{count:1}),'1 page');assert.equal(t.t('n.pages',{count:5}),'5 pages');
     assert.equal(t.t('missing.key'),'missing.key');
     assert.equal(t.locale(),'en-US');
-    assert.equal(t.subscribe(()=>{})(),undefined);
+    assert.equal(t.subscribe(()=>{})(),undefined);t.dispose();
 });
 
 test('select picks a branch and falls to other',async()=>{
