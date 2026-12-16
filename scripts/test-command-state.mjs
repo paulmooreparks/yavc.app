@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {install} from '../apps/content-kit/test/english.mjs';
 const window={};
 runInNewContext(readFileSync(new URL('../internal/web/static/yavc-util.js',import.meta.url),'utf8'),{window,document:{currentScript:null}});
 const snapshot=window.yavcUtil.commandState;
@@ -30,7 +31,7 @@ test('Command notifications coalesce within a task and stop after disposal',asyn
     changed();await Promise.resolve();assert.equal(reads,3);
 });
 test('Shortcode metadata is cached per immutable document context',()=>{
-    const w={yavcMdEditor:{},yavcUtil:{esc:String}};let reads=0;
+    const w={yavcMdEditor:{},yavcUtil:{esc:String}};install(w);let reads=0;
     runInNewContext(readFileSync(new URL('../apps/md-editor/macros.js',import.meta.url),'utf8'),{window:w});
     const context=name=>({macros(){reads++;return {entries:[{name,definition:{name,parameters:[]}}]};}});
     const a=context('first'),b=context('second'),one=w.yavcMacroTools.metadata(a);

@@ -3,15 +3,17 @@
 (function () {
     'use strict';
     var count = 0, decorated = new WeakMap();
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
+    var FIELD_LABELS = { 'header-left': 'documentSettings.field.headerLeft', 'header-center': 'documentSettings.field.headerCenter', 'header-right': 'documentSettings.field.headerRight', 'footer-left': 'documentSettings.field.footerLeft', 'footer-center': 'documentSettings.field.footerCenter', 'footer-right': 'documentSettings.field.footerRight' };
     var THEMES = Object.freeze([
-        Object.freeze({id:'plain',title:'Plain',description:'The standard document typography.',css:''}),
-        Object.freeze({id:'manuscript',title:'Manuscript',description:'Serif body and headings, 12 point text and double spacing.',css:'--doc-font:Georgia,serif;--doc-font-heading:Georgia,serif;--doc-size:12pt;--doc-leading:2;--doc-paragraph-spacing:0pt;'}),
-        Object.freeze({id:'report',title:'Report',description:'Serif body text with sans-serif headings and generous paragraph spacing.',css:'--doc-font:Georgia,serif;--doc-font-heading:Arial,sans-serif;--doc-size:11pt;--doc-leading:1.45;--doc-paragraph-spacing:8pt;'}),
-        Object.freeze({id:'letter',title:'Letter',description:'Compact serif text with space between paragraphs.',css:'--doc-font:Georgia,serif;--doc-font-heading:Georgia,serif;--doc-size:11pt;--doc-leading:1.3;--doc-paragraph-spacing:8pt;'})
+        Object.freeze({id:'plain',titleKey:'documentSettings.theme.plain.title',descriptionKey:'documentSettings.theme.plain.description',css:''}),
+        Object.freeze({id:'manuscript',titleKey:'documentSettings.theme.manuscript.title',descriptionKey:'documentSettings.theme.manuscript.description',css:'--doc-font:Georgia,serif;--doc-font-heading:Georgia,serif;--doc-size:12pt;--doc-leading:2;--doc-paragraph-spacing:0pt;'}),
+        Object.freeze({id:'report',titleKey:'documentSettings.theme.report.title',descriptionKey:'documentSettings.theme.report.description',css:'--doc-font:Georgia,serif;--doc-font-heading:Arial,sans-serif;--doc-size:11pt;--doc-leading:1.45;--doc-paragraph-spacing:8pt;'}),
+        Object.freeze({id:'letter',titleKey:'documentSettings.theme.letter.title',descriptionKey:'documentSettings.theme.letter.description',css:'--doc-font:Georgia,serif;--doc-font-heading:Georgia,serif;--doc-size:11pt;--doc-leading:1.3;--doc-paragraph-spacing:8pt;'})
     ]);
     function themeCSS(front) {
         var theme=THEMES.find(function(item){return item.id===(front.theme||'plain');});
-        if(!theme)throw Object.assign(new Error('Choose Plain, Manuscript, Report or Letter as the document theme.'),{field:'theme'});
+        if(!theme)throw Object.assign(new Error(T('documentSettings.error.theme')),{field:'theme'});
         return theme.css;
     }
     function properties(front) {
@@ -19,21 +21,21 @@
         var out = {};
         (front.entries || []).forEach(function (entry) {
             if (!/^(theme|page|orientation|margins|font|heading-font|size|spacing|paragraph-spacing|header|footer|header-first|title|author|date)$/.test(entry.key)) { return; }
-            if (entry.kind === 'complex' && !(/^(header|footer)$/.test(entry.key) && entry.mapping)) { throw new Error('Page settings need plain values or header/footer alignment mappings.'); }
+            if (entry.kind === 'complex' && !(/^(header|footer)$/.test(entry.key) && entry.mapping)) { throw new Error(T('documentSettings.error.plainOrMapping')); }
             out[entry.key] = entry.mapping || entry.value;
         }); return out;
     }
     function typography(front) {
         var out = {}, P = window.yavcDocumentPages;
         ['font', 'heading-font'].forEach(function (key) {
-            if (front[key]) { if (!/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,79}$/.test(front[key])) { throw Object.assign(new Error('Font names use letters, numbers, spaces and hyphens.'), { field: key }); } out[key] = front[key]; }
+            if (front[key]) { if (!/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,79}$/.test(front[key])) { throw Object.assign(new Error(T('documentSettings.error.fontName')), { field: key }); } out[key] = front[key]; }
         });
         [['size', 6, 72], ['spacing', 1, 3], ['paragraph-spacing', 0, 72]].forEach(function (item) {
             if (front[item[0]] != null && front[item[0]] !== '') {
                 var value;
                 try { value = item[0] === 'spacing' ? Number(front[item[0]]) : P.length(front[item[0]]); }
                 catch (err) { err.field = item[0]; throw err; }
-                if (!Number.isFinite(value) || value < item[1] || value > item[2]) { throw Object.assign(new Error(item[0] + ' is outside its supported range.'), { field: item[0] }); }
+                if (!Number.isFinite(value) || value < item[1] || value > item[2]) { throw Object.assign(new Error(T('documentSettings.error.range', { name: item[0] })), { field: item[0] }); }
                 out[item[0]] = value;
             }
         }); return out;
@@ -49,20 +51,20 @@
     }
     function furniture(props, engine) {
         var f = { first: props['header-first'] !== 'none', title: String(props.title || ''), author: String(props.author || ''), date: String(props.date || '') };
-        if (props['header-first'] && !/^(none|show)$/.test(props['header-first'])) { throw new Error('First-page header is show or none.'); }
+        if (props['header-first'] && !/^(none|show)$/.test(props['header-first'])) { throw new Error(T('documentSettings.error.firstHeader')); }
         ['header', 'footer'].forEach(function (key) {
             var value = props[key] || '', parts = typeof value === 'string' ? { center: value } : value;
-            if (Object.keys(parts).some(function (align) { return !/^(left|center|right)$/.test(align); })) { throw new Error('Header/footer positions are left, center and right.'); }
+            if (Object.keys(parts).some(function (align) { return !/^(left|center|right)$/.test(align); })) { throw new Error(T('documentSettings.error.positions')); }
             f[key] = ['left', 'center', 'right'].map(function (align) {
                 try {
                 var text = String(parts[align] || '');
-                if (!/^(left|center|right)$/.test(align) || text.length > 256 || /[\r\n]/.test(text)) { throw new Error('Headers and footers use one line of at most 256 characters per position.'); }
+                if (!/^(left|center|right)$/.test(align) || text.length > 256 || /[\r\n]/.test(text)) { throw new Error(T('documentSettings.error.oneLine')); }
                 var rendered = engine.preview(text);
                 var blocks = rendered.blocks || [];
-                if ((rendered.problems || []).length || blocks.length > 1) { throw new Error('Use a single line of inline Markdown in each header/footer position.'); }
+                if ((rendered.problems || []).length || blocks.length > 1) { throw new Error(T('documentSettings.error.inline')); }
                 var fragment = window.yavcHTML.fragment(blocks.map(function (b) { return b.html; }).join(''));
                 Array.from(fragment.querySelectorAll('p,.dinah-src,.dinah-block')).reverse().forEach(function (node) { node.replaceWith.apply(node, Array.from(node.childNodes)); });
-                if (fragment.querySelector('*:not(a,strong,b,em,i,u,s,del,code,span)') || fragment.querySelector('[style],[class],[data-applet]')) { throw new Error('Headers and footers support text, emphasis, code and links.'); }
+                if (fragment.querySelector('*:not(a,strong,b,em,i,u,s,del,code,span)') || fragment.querySelector('[style],[class],[data-applet]')) { throw new Error(T('documentSettings.error.supported')); }
                 var box = document.createElement('div'); box.append(fragment);
                 return { align: align, html: box.innerHTML };
                 } catch (err) { err.field = key + '-' + align; throw err; }
@@ -95,11 +97,11 @@
         var f = page.furniture;
         if (!f) { return; }
         ['header', 'footer'].forEach(function (kind) {
-            if (f[kind].some(function (part) { return part.html; }) && page.margins[kind === 'header' ? 1 : 3] < 30) { throw new Error('Headers and footers need at least 30pt in their page margin.'); }
+            if (f[kind].some(function (part) { return part.html; }) && page.margins[kind === 'header' ? 1 : 3] < 30) { throw new Error(T('documentSettings.error.margin')); }
         });
     }
     function checkRows(layer) {
-        if (Array.from(layer.querySelectorAll('.doc-furniture-cell')).some(function (cell) { return cell.scrollWidth > cell.clientWidth + 1; })) { throw new Error('A header or footer is too wide. Shorten its text or change the page margins.'); }
+        if (Array.from(layer.querySelectorAll('.doc-furniture-cell')).some(function (cell) { return cell.scrollWidth > cell.clientWidth + 1; })) { throw new Error(T('documentSettings.error.wide')); }
     }
     function decorate(host, page, count) {
         var signature=JSON.stringify([page,count]),previous=decorated.get(host),current=host.querySelector(':scope > .doc-furniture');
@@ -108,7 +110,7 @@
         if (!page.furniture) { decorated.set(host,{signature:signature,layer:null});return; }
         check(page);
         var layer = document.createElement('div'); layer.className = 'doc-furniture'; layer.contentEditable = 'false';
-        layer.setAttribute('aria-label', 'Page Headers and Footers');
+        layer.setAttribute('aria-label', T('documentSettings.layerLabel'));
         for (var i = 1; i <= count; i++) {
             if(i<count){var gutter=document.createElement('div');gutter.className='doc-sheet-gutter';gutter.setAttribute('aria-hidden','true');gutter.style.top=(i*page.height/.75+(i-1)*24)+'px';layer.append(gutter);}
             ['header', 'footer'].forEach(function (kind) {
@@ -126,25 +128,25 @@
         var esc = window.yavcUtil.esc, api, props = opts.properties;
         var fields = ['header-left', 'header-center', 'header-right', 'footer-left', 'footer-center', 'footer-right'];
         var id = 'doc-options-' + (++count);
-        var body = '<p>Use {page}, {pages}, {title}, {author} and {date}. Text, emphasis and links are supported.</p>';
+        var body = '<p>' + esc(T('documentSettings.intro', { page: '{page}', pages: '{pages}', title: '{title}', author: '{author}', date: '{date}' })) + '</p>';
         fields.forEach(function (key, index) {
-            if (index % 3 === 0) { body += '<fieldset class="form-fieldset md-furniture-fields"><legend>' + (index ? 'Footer' : 'Header') + '</legend><div class="md-document-options">'; }
+            if (index % 3 === 0) { body += '<fieldset class="form-fieldset md-furniture-fields"><legend>' + esc(index ? T('documentSettings.legend.footer') : T('documentSettings.legend.header')) + '</legend><div class="md-document-options">'; }
             var value, label;
-            var parts = key.split('-'), existing = props[parts[0]] || ''; value = typeof existing === 'string' ? parts[1] === 'center' ? existing : '' : existing[parts[1]] || ''; label = parts.map(function (s) { return s[0].toUpperCase() + s.slice(1); }).join(' ');
-            body += '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + label + '</label><input class="form-input" id="' + id + '-' + key + '" data-doc-option="' + key + '" value="' + esc(value) + '" maxlength="256"></div>';
+            var parts = key.split('-'), existing = props[parts[0]] || ''; value = typeof existing === 'string' ? parts[1] === 'center' ? existing : '' : existing[parts[1]] || ''; label = T(FIELD_LABELS[key]);
+            body += '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + esc(label) + '</label><input class="form-input" id="' + id + '-' + key + '" data-doc-option="' + key + '" value="' + esc(value) + '" maxlength="256"></div>';
             if (index % 3 === 2) { body += '</div></fieldset>'; }
         });
-        body += '<label class="check"><input type="checkbox" data-first-header' + (props['header-first'] === 'none' ? '' : ' checked') + '> Show Header on First Page</label>';
+        body += '<label class="check"><input type="checkbox" data-first-header' + (props['header-first'] === 'none' ? '' : ' checked') + '> ' + esc(T('documentSettings.showFirstHeader')) + '</label>';
         body += '<div data-doc-options-error-ref></div>';
         function abort() { if (api) { api.close('cancel'); } }
         if (opts.signal.aborted || !opts.current()) { return; }
         opts.signal.addEventListener('abort', abort);
-        try { await window.yavcDialog.open({ title: 'Header and Footer', className: 'md-document-dialog', body: body,
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Apply', primary: true }],
+        try { await window.yavcDialog.open({ title: T('documentSettings.dialog.title'), className: 'md-document-dialog', body: body,
+            buttons: [{ id: 'cancel', label: T('documentSettings.cancel') }, { id: 'apply', label: T('documentSettings.apply'), primary: true }],
             onOpen: function (value) { api = value; }, check: function () {
                 try {
                     api.body.querySelectorAll('[data-doc-option]').forEach(function (node) { node.removeAttribute('aria-invalid'); node.removeAttribute('aria-describedby'); });
-                    if (!opts.current()) { throw new Error('The document changed. Close and reopen this dialog.'); }
+                    if (!opts.current()) { throw new Error(T('documentSettings.error.changed')); }
                     var set = {}, maps = {};
                     fields.forEach(function (key) { var value = api.body.querySelector('[data-doc-option="' + key + '"]').value.trim(), parts = key.split('-'); (maps[parts[0]] || (maps[parts[0]] = {}))[parts[1]] = value; });
                     set['header-first'] = api.body.querySelector('[data-first-header]').checked ? 'show' : 'none'; var values = Object.assign({}, props, set, maps), page = window.yavcDocumentPages.settings(values); page.furniture = furniture(values, opts.engine); check(page);

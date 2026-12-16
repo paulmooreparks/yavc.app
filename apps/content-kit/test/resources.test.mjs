@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { install } from './english.mjs';
+install(globalThis);
 const { create, maxText } = createRequire(import.meta.url)('../resources.js');
 function host() {
     let revision = 1, content = 'original';

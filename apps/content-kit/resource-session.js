@@ -2,6 +2,7 @@
 /* Capability selection and recovery validation shared by content applets. */
 (function () {
     'use strict';
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     async function open(host, load) {
         var authority = host.contentResources, prepared = host.contentResourceAdapter;
         if (!authority && prepared && host.snapshot && host.snapshot.version === 2 && typeof prepared.available === 'function' && await prepared.available()) authority = prepared;
@@ -12,9 +13,9 @@
         return Object.freeze({ client: client, recovery: recovery,
             validate: function (value) {
                 if (value == null) return;
-                if (!Array.isArray(value.tabs) || (value.waiting && !Array.isArray(value.waiting))) throw new Error('The recovery snapshot is invalid. Its saved copy has been retained.');
+                if (!Array.isArray(value.tabs) || (value.waiting && !Array.isArray(value.waiting))) throw new Error(T('resourceSession.error.snapshot'));
                 var tabs = (value.waiting || []).concat(value.tabs).map(function (tab) {
-                    if (!tab || typeof tab !== 'object') throw new Error('The recovery tab is invalid. Its saved copy has been retained.');
+                    if (!tab || typeof tab !== 'object') throw new Error(T('resourceSession.error.tab'));
                     return Object.assign({}, tab, { text: typeof tab.draft === 'string' ? tab.draft : tab.text });
                 });
                 recovery.validate({ version: value.version, tabs: tabs });

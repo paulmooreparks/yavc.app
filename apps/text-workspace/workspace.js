@@ -7,6 +7,16 @@
 
     var SELF_SRC = document.currentScript.src;
     function beside(file) { return new URL(file, SELF_SRC).href; }
+    /* The words (apps/content-kit/i18n.js). The applet's shell calls prepare()
+       before init, so that the catalog has arrived by the time any menu,
+       toolbar or label is built. */
+    function prepare(options) {
+        var app = options && options.application;
+        if (app !== 'editor' && app !== 'docs') throw new Error('The workspace requires a fixed application identity.');
+        return window.yavcUtil.loadScript(window.yavcUtil.versioned(new URL('../content-kit/i18n.js', SELF_SRC).href)).then(function () {
+            return window.yavcI18n.create({ app: app, dir: new URL('../' + app + '/locales/', SELF_SRC).href }).ready;
+        });
+    }
     /* The site's shared scripts load through static/yavc-util.js, each once. */
     var loadScript = window.yavcUtil.loadScript;
     /* The editing kit (apps/md-editor): CodeMirror, the page view, Mermaid,
@@ -83,6 +93,19 @@
         opts = opts || {};
         var app = opts.application, isDocs = app === 'docs';
         if (app !== 'editor' && !isDocs) throw new Error('The workspace requires a fixed application identity.');
+        /* The translator comes ready from prepare(). One made here, for a caller that skipped prepare(), fills in as its catalog arrives. */
+        if (!opts.translator && !window.yavcI18n) throw new Error('The workspace needs its translator: call prepare() first.');
+        var i18n = opts.translator || window.yavcI18n.create({ app: app, dir: new URL('../' + app + '/locales/', SELF_SRC).href });
+        function T(key, vars) { return i18n.t(key, vars); }
+        /* A word in markup that is drawn once and must change with the language: W() is a span the language change finds again (refreshWords), WA() an aria-label. */
+        function W(key) { return '<span data-w="' + key + '">' + esc(T(key)) + '</span>'; }
+        function WA(key) { return ' data-wa="' + key + '" aria-label="' + esc(T(key)) + '"'; }
+        function WT(key) { return ' data-wt="' + key + '" title="' + esc(T(key)) + '"'; }
+        function refreshWords() {
+            root.querySelectorAll('[data-w]').forEach(function (node) { node.textContent = T(node.getAttribute('data-w')); });
+            root.querySelectorAll('[data-wa]').forEach(function (node) { node.setAttribute('aria-label', T(node.getAttribute('data-wa'))); });
+            root.querySelectorAll('[data-wt]').forEach(function (node) { node.setAttribute('title', T(node.getAttribute('data-wt'))); });
+        }
         /* A read-only instance (docs/editing-settings-contract.md, "A read-only instance"): the host sets data-docs-mode="read" on the root before the applet starts, and it holds for
            the life of the instance. It draws the document as Preview does, or as pages when the root has data-docs-layout="pages", and has no way to change the text. */
         var readMode = isDocs && root.getAttribute('data-docs-mode') === 'read', pagesLayout = readMode && root.getAttribute('data-docs-layout') === 'pages';
@@ -95,7 +118,7 @@
     /* The Editor is a text editor: it shows every file, Markdown too, as
        its text. Docs is where a Markdown document is drawn, on a page or as
        it will look (DESIGN.md, decision 131). */
-    var MARKDOWN_VIEWS = readMode ? (pagesLayout ? [['document', 'Document']] : [['preview', 'Preview']]) : isDocs ? [['document', 'Document'], ['visual', 'Visual'], ['text', 'Text'], ['split', 'Split'], ['preview', 'Preview']] : [['text', 'Text']];
+    var MARKDOWN_VIEWS = readMode ? (pagesLayout ? [['document', 'ws.view.document']] : [['preview', 'ws.view.preview']]) : isDocs ? [['document', 'ws.view.document'], ['visual', 'ws.view.visual'], ['text', 'ws.view.text'], ['split', 'ws.view.split'], ['preview', 'ws.view.preview']] : [['text', 'ws.view.text']];
     var SEVERAL_VIEWS = MARKDOWN_VIEWS.length > 1;
     function supportsView(tab, mode) { return !!tab && (mode === 'text' && !readMode || (tab.lang === 'markdown' && MARKDOWN_VIEWS.some(function (entry) { return entry[0] === mode; }))); }
     function resolvedView(tab, preferred) {
@@ -123,13 +146,13 @@
             '<div class="ed-panes split" data-role="panes">' +
               /* The Explorer: the shared file browser's tree, files and all
                  (js/filebrowser.js), filled once the filesystem loads. */
-              '<aside class="ed-explorer split-pane" data-role="explorer" aria-label="Files" hidden></aside>' +
-              '<div class="split-handle ed-split" data-role="explorer-split" aria-label="Resize Files" data-split-min="160" data-split-max="50%" hidden></div>' +
+              '<aside class="ed-explorer split-pane" data-role="explorer" hidden></aside>' +
+              '<div class="split-handle ed-split" data-role="explorer-split" data-split-min="160" data-split-max="50%" hidden></div>' +
               '<div class="ed-document-space split-pane">' +
-              '<div class="tablist doc-tabs ed-tabs" role="tablist" aria-label="Open Files" data-role="tabs"></div>' +
+              '<div class="tablist doc-tabs ed-tabs" role="tablist" data-role="tabs"></div>' +
               '<div class="ed-document-body split" data-role="document-panes">' +
-              '<aside class="ed-outline-pane split-pane" data-role="outline-pane" aria-label="Document Outline" hidden></aside>' +
-              '<div class="split-handle ed-split" data-role="outline-split" aria-label="Resize Outline" data-split-min="140" data-split-max="40%" hidden></div>' +
+              '<aside class="ed-outline-pane split-pane" data-role="outline-pane" hidden></aside>' +
+              '<div class="split-handle ed-split" data-role="outline-split" data-split-min="140" data-split-max="40%" hidden></div>' +
               '<div class="ed-work split-pane">' +
                 '<div class="code-surface ed-surface" data-role="surface"></div>' +
                 /* The page: the document as its page (page-view.js), edited
@@ -144,11 +167,11 @@
               '</div>' +
             '</div>' +
             '<div class="ed-status" data-role="status-bar">' +
-              '<span class="ed-readonly" data-role="readonly" hidden><span class="glyph" data-glyph="pencil-off" aria-hidden="true"></span>Read-only</span>' +
+              '<span class="ed-readonly" data-role="readonly" hidden><span class="glyph" data-glyph="pencil-off" aria-hidden="true"></span></span>' +
               '<span data-role="where"></span><span data-role="lang"></span><span data-role="count"></span><span data-role="pages"></span><span data-role="pos"></span>' +
               '<span class="ed-message" data-role="message" role="status" aria-live="polite"></span>' +
             '</div>' +
-            '<p class="visually-hidden" id="ed-keys-' + n + '">Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.</p>' +
+            '<p class="visually-hidden" id="ed-keys-' + n + '"></p>' +
             '</div></div>';
 
         var q = function (sel) { return root.querySelector(sel); };
@@ -159,6 +182,17 @@
             readonly: q('[data-role="readonly"]'),
             explorer: q('[data-role="explorer"]'), explorerSplit: q('[data-role="explorer-split"]'),outline:q('[data-role="outline-pane"]'),outlineSplit:q('[data-role="outline-split"]')
         };
+        /* The words the page's skeleton shows, set here so that a change of language can set them again. */
+        function staticWords() {
+            el.explorer.setAttribute('aria-label', T('ws.pane.files'));
+            el.explorerSplit.setAttribute('aria-label', T('ws.pane.resizeFiles'));
+            el.tabs.setAttribute('aria-label', T('ws.pane.openFiles'));
+            el.outline.setAttribute('aria-label', T('ws.pane.outline'));
+            el.outlineSplit.setAttribute('aria-label', T('ws.pane.resizeOutline'));
+            if (el.readonly.lastChild && el.readonly.lastChild.nodeType === 3) { el.readonly.lastChild.nodeValue = T('ws.status.readOnly'); } else { el.readonly.appendChild(document.createTextNode(T('ws.status.readOnly'))); }
+            var hint = document.getElementById('ed-keys-' + n); if (hint) { hint.textContent = T('ws.hint.tabKeys'); }
+        }
+        staticWords();
         var FB = null, explorer = null;
         /* What the toolbar's commands show (the command table below): lines
            wrapped, the Markdown views offered, the formatting offered, a
@@ -266,8 +300,8 @@
             if (operation === 'open-file') {
                 var checked = resources ? await resources.read(input.path) : null;
                 requireNative(checked ? checked.name : input.path);
-                if (input.view && !supportsView({lang:languageFor(checked ? checked.name : input.path)},input.view)) throw new Error('This view is unavailable for this file.');
-                if (!resources && F && !F.resolve(F.home(), input.path)) throw new Error('The file could not be found.');
+                if (input.view && !supportsView({lang:languageFor(checked ? checked.name : input.path)},input.view)) throw new Error(T('ws.error.viewUnavailable'));
+                if (!resources && F && !F.resolve(F.home(), input.path)) throw new Error(T('ws.error.fileNotFound'));
             }
             if (pageActive()) await visual.api.sync();
             if(guard&&!guard())throw new DOMException('Import cancelled.','AbortError');
@@ -337,8 +371,8 @@
             /* The other languages are in the table of apps/md-editor/languages.js, which has loaded with CodeMirror. */
             return window.yavcLanguages && window.yavcLanguages.byPath(p) || 'text';
         }
-        var LANG_NAMES = { markdown: 'Markdown', json: 'JSON', css: 'CSS', html: 'HTML', script: 'Script', text: 'Plain Text' };
-        function languageName(lang) { return LANG_NAMES[lang] || window.yavcLanguages && window.yavcLanguages.name(lang) || LANG_NAMES.text; }
+        var LANG_NAMES = { markdown: 'Markdown', json: 'JSON', css: 'CSS', html: 'HTML' };
+        function languageName(lang) { return LANG_NAMES[lang] || lang === 'script' && T('ws.lang.script') || window.yavcLanguages && window.yavcLanguages.name(lang) || T('ws.lang.plainText'); }
         /* === Shortcodes in the text =========================================
            A {{shortcode}} is marked as one, its name and its arguments in
            their own colours; {{ offers the shortcodes' names and, inside a
@@ -401,7 +435,7 @@
                 return {
                     from: ctx.pos - word.length,
                     validFor: /^[a-z0-9-]*$/,
-                    options: s.params.map(function (p) { return { label: p.name, type: 'property', detail: p.required ? 'needed' : '', info: p.description, apply: p.name + '=' }; })
+                    options: s.params.map(function (p) { return { label: p.name, type: 'property', detail: p.required ? T('ws.shortcode.needed') : '', info: p.description, apply: p.name + '=' }; })
                 };
             });
         }
@@ -419,7 +453,7 @@
                     var dom = document.createElement('div');
                     dom.className = 'ed-sc-tip';
                     dom.innerHTML = '<p class="ed-sc-tip-title"><strong>' + esc(s.title) + '</strong> <code>{{' + esc(s.name) + '}}</code></p><p>' + esc(s.description) + '</p>' +
-                        (s.params.length ? '<dl>' + s.params.map(function (p) { return '<dt><code>' + esc(p.name) + '</code>' + (p.required ? ' (needed)' : '') + '</dt><dd>' + esc(p.description) + '</dd>'; }).join('') + '</dl>' : '');
+                        (s.params.length ? '<dl>' + s.params.map(function (p) { return '<dt><code>' + esc(p.name) + '</code>' + (p.required ? ' ' + esc(T('ws.shortcode.neededParen')) : '') + '</dt><dd>' + esc(p.description) + '</dd>'; }).join('') + '</dl>' : '');
                     return { dom: dom };
                 } };
             }
@@ -500,7 +534,7 @@
             return best ? CM.indentUnit.of(new Array(+best + 1).join(' ')) : [];
         }
         function textAttributes(tab) {
-            var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
+            var textName = nameSetting === false ? T('ws.text.labelUnnamed') : T('ws.text.label', { name: tab.name });
             return CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, 'aria-describedby': 'ed-keys-' + n, spellcheck: 'false' } : { 'aria-label': textName, 'aria-describedby': 'ed-keys-' + n });
         }
         function extensionsFor(tab,raw) {
@@ -569,8 +603,8 @@
                 var target = F && F.resolve(null, node.getAttribute('data-path'));
                 if (!target) { return; }
                 e.detail.mark(node);
-                if (target.children) { e.detail.add([{ label: target.getAttribute ? 'Open' : 'Open', glyph: 'folder', run: function () { if (explorer) { explorer.go(target); } } }]); }
-                else { e.detail.add([{ label: 'Open', glyph: 'document', run: function () { openChosen(F.displayPath(F.realOf(target))); } }]); }
+                if (target.children) { e.detail.add([{ label: T('ws.menu.open'), glyph: 'folder', run: function () { if (explorer) { explorer.go(target); } } }]); }
+                else { e.detail.add([{ label: T('ws.menu.open'), glyph: 'document', run: function () { openChosen(F.displayPath(F.realOf(target))); } }]); }
                 return;
             }
             if (t.closest('.ed-surface, .ed-page, .cm-editor, .ProseMirror, [data-role="surface"], [data-role="page"]')) {
@@ -580,10 +614,10 @@
                 var rows = ['undo', 'redo', '-'].concat(editorSurface ? ['cut', 'copy', 'paste', 'select-all', '-'] : [], ['find', '-']);
                 /* A diagram drawn from a file opens in the application that edits it. */
                 var drawn = t.closest('[data-diagram-src]');
-                if (drawn && root.contains(drawn) && canOpenDiagram()) { var drawnFile = drawn.getAttribute('data-diagram-src'); e.detail.mark(drawn); rows = [{ label: 'Edit Diagram', glyph: 'new-window', run: function () { openDiagram(drawnFile); } }, '-'].concat(rows); }
+                if (drawn && root.contains(drawn) && canOpenDiagram()) { var drawnFile = drawn.getAttribute('data-diagram-src'); e.detail.mark(drawn); rows = [{ label: T('ws.cmd.editDiagram'), glyph: 'new-window', run: function () { openDiagram(drawnFile); } }, '-'].concat(rows); }
                 /* A selected picture, drawn block or inline shortcode, such as a status label, is changed with its form, which a press opens; this is
                    the way to it from Shift+F10 or the menu key (docs/review.md, "A picture or label can be changed from the keyboard"). */
-                else if (editingPane === 'visual' && pageActive() && visual.api.canChangeSelected && visual.api.canChangeSelected()) { rows = [{ label: 'Change It…', glyph: 'pencil', run: function () { visual.api.changeSelected(); } }, '-'].concat(rows); }
+                else if (editingPane === 'visual' && pageActive() && visual.api.canChangeSelected && visual.api.canChangeSelected()) { rows = [{ label: T('ws.cmd.changeIt'), glyph: 'pencil', run: function () { visual.api.changeSelected(); } }, '-'].concat(rows); }
                 if (formatOffered) { rows = rows.concat(window.yavcMdEditor ? window.yavcMdEditor.MENU.format : []); }
                 /* The host's commands that asked to be offered here; one
                    that is not there for this document leaves no row. */
@@ -595,7 +629,7 @@
         var tabRow = window.yavcDocTabs ? window.yavcDocTabs.attach(el.tabs, {
             application: isDocs ? 'Docs' : 'Editor',
             /* A tab's tooltip is the name the host gave the document, as the status line shows it, and not the resource's ID (docs/editing-settings-contract.md, documentName). */
-            tabs: function () { return tabs.map(function (t) { return { name: t.name, path: shownName(t, false) || undefined, modified: dirtyTab(t), note: t.readOnly ? '(read-only)' : '' }; }); },
+            tabs: function () { return tabs.map(function (t) { return { name: t.name, path: shownName(t, false) || undefined, modified: dirtyTab(t), note: t.readOnly ? T('ws.tab.readOnly') : '' }; }); },
             active: function () { return active; },
             activate: async function (i) { await activate(i); view.focus(); },
             close: closeTab
@@ -603,8 +637,8 @@
         /* What names a document to a person: the name the host gave it, unless the host's documentName says otherwise (false: no name; "resource": the resource's ID). */
         function shownName(t, unsaved) {
             if (nameSetting === false) { return ''; }
-            if (nameSetting === 'resource') { return t.path || (unsaved ? 'Not saved yet' : ''); }
-            return (t.resource && t.name) || t.path || (unsaved ? 'Not saved yet' : '');
+            if (nameSetting === 'resource') { return t.path || (unsaved ? T('ws.tab.notSaved') : ''); }
+            return (t.resource && t.name) || t.path || (unsaved ? T('ws.tab.notSaved') : '');
         }
         function renderTabs() {
             if (tabRow) { tabRow.render(); }
@@ -643,14 +677,14 @@
                 if (destroyed || !view || !K || !t || t.lang !== 'markdown') { el.count.textContent = ''; el.count.removeAttribute('title'); return; }
                 var sel = view.state.selection.main, nf = new Intl.NumberFormat();
                 var total = K.wordCount(view.state.doc.toString()), picked = sel.empty ? 0 : K.wordCount(view.state.sliceDoc(sel.from, sel.to));
-                el.count.textContent = (picked ? nf.format(picked) + ' of ' : '') + nf.format(total) + (total === 1 ? ' word' : ' words');
-                if (total) { el.count.title = 'About ' + K.readingMinutes(total) + ' min to read'; } else { el.count.removeAttribute('title'); }
+                el.count.textContent = picked ? T('ws.status.wordsOfTotal', { picked: nf.format(picked), count: total, n: nf.format(total) }) : T('ws.status.words', { count: total, n: nf.format(total) });
+                if (total) { el.count.title = T('ws.status.readingTime', { minutes: K.readingMinutes(total) }); } else { el.count.removeAttribute('title'); }
             }, 250);
         }
         function showPos() {
             if (!view) { return; }
             var head = view.state.selection.main.head, line = view.state.doc.lineAt(head);
-            el.pos.textContent = 'Line ' + line.number + ', column ' + (head - line.from + 1);
+            el.pos.textContent = T('ws.status.position', { line: line.number, column: head - line.from + 1 });
             markOutline();
         }
 
@@ -725,15 +759,15 @@
            another name, closed, or no longer in front. */
         var tabWarned = false;
         function staleReason(t) {
-            var name = shownName(t, false), subject = name || 'This document';
-            var keep = fileCommandsOff ? '' : ' Use Save As to keep your text under another name.';
-            if (t.conflict === 'missing-location') return 'The file may have been renamed, moved or deleted. Nothing was saved. Your edits are still open.' + (resources.canSaveAs() ? keep : '');
-            if (t.conflict === 'unavailable') return subject + ' could not be read, so Save is unavailable until it can be.' + keep;
-            if (t.conflict === 'unknown') return (name ? 'This draft of ' + name : 'This document') + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
-            return subject + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
+            var name = shownName(t, false), named = name ? 'yes' : 'no';
+            var keep = fileCommandsOff ? 'no' : 'yes';
+            if (t.conflict === 'missing-location') return T('ws.stale.missing', { keep: resources.canSaveAs() ? keep : 'no' });
+            if (t.conflict === 'unavailable') return T('ws.stale.unavailable', { named: named, name: name, keep: keep });
+            if (t.conflict === 'unknown') return T('ws.stale.unknown', { named: named, name: name, keep: keep });
+            return T('ws.stale.changed', { named: named, name: name, keep: keep });
         }
         function tabWarning(t) {
-            var text = t && resources && t.conflict ? staleReason(t) : t && t.external ? 'This file was changed somewhere else since you opened it.' : '';
+            var text = t && resources && t.conflict ? staleReason(t) : t && t.external ? T('ws.stale.external') : '';
             if (text) { say(text, 'warn'); tabWarned = true; }
             else if (tabWarned) { window.yavcUtil.notice(el.tabs, ''); tabWarned = false; }
             return text;
@@ -766,7 +800,7 @@
         /* Opens a file by path: switches to it if it is open already. */
         /* With strict, a file that can't be opened throws, for the Open
            dialog to show; otherwise the status line says why. */
-        function requireNative(name) { if (isDocs && (!/\.(md|markdown)$/i.test(name) || /\.slides\.md$/i.test(name))) throw new Error('Docs opens Markdown documents. Open this source in Editor or its native application.'); if(!isDocs && /\.(docx|pptx|pdf)$/i.test(name))throw new Error('This container requires an importer or viewer. It cannot be saved as source text.'); }
+        function requireNative(name) { if (isDocs && (!/\.(md|markdown)$/i.test(name) || /\.slides\.md$/i.test(name))) throw new Error(T('ws.error.docsMarkdownOnly')); if(!isDocs && /\.(docx|pptx|pdf)$/i.test(name))throw new Error(T('ws.error.container')); }
         async function openPath(path, strict, currentRequest, requestedView) {
             if (!tabs.some(function (t) { return t.path === path; })) {
                 var routed = await routeDocument('open-file', {path: path, view: requestedView});
@@ -775,7 +809,7 @@
             function fail(msg) { if (strict) { throw new Error(msg); } say(msg, true); return false; }
             /* The Editor once had other views, and an old address or request may still ask for one. It opens the file as its text. */
             if (!isDocs) { requestedView = null; }
-            function validView(name) {if(requestedView && !supportsView({lang:languageFor(name)},requestedView))throw new Error('This view is unavailable for this file in '+(isDocs?'Docs':'Editor')+'.');}
+            function validView(name) {if(requestedView && !supportsView({lang:languageFor(name)},requestedView))throw new Error(T('ws.error.viewUnavailableIn', { app: isDocs ? 'Docs' : 'Editor' }));}
             if (resources) {
                 for (var ri = 0; ri < tabs.length; ri++) if (tabs[ri].path === path) {validView(tabs[ri].name);await activate(ri); return true; }
                 try {
@@ -795,10 +829,10 @@
             // A restored named draft is already open even though Save has not created its file.
             var display = node && !node.children ? F.displayPath(F.realOf(node)) : path;
             for (var i = 0; i < tabs.length; i++) { if (tabs[i].path === display) { if (i !== active) { await activate(i); } view.focus(); return true; } }
-            if (!node) { return fail(path + ': no such file'); }
-            if (node.children) { return fail(path + ' is a folder'); }
+            if (!node) { return fail(T('ws.error.noSuchFile', { path: path })); }
+            if (node.children) { return fail(T('ws.error.isFolder', { path: path })); }
             var r = F.realOf(node);
-            if (!F.isText(r)) { return fail(display + ' isn\'t a text file, so the editor can\'t open it.'); }
+            if (!F.isText(r)) { return fail(T('ws.error.notTextFile', { path: display })); }
             var text;
             try { text = await F.read(r); } catch (err) { return fail(err.message); }
             if(destroyed || currentRequest && !currentRequest())return false;
@@ -807,8 +841,7 @@
                elsewhere from this tab's own save. */
             await addTab({ path: display, name: r.name, lang: languageFor(display), readOnly: readOnly, mtime: r.server ? +r.mtime : null }, text);
             say(readOnly
-                ? (F.mounted && F.sourceOf(r) ? 'This is the page as the site shows it, read-only. "Edit the source" opens the file it\'s made from.'
-                    : 'This is part of the site, so it opens read-only. "Save a copy to ~" keeps an editable copy.')
+                ? (F.mounted && F.sourceOf(r) ? T('ws.status.siteSourceHint') : T('ws.status.siteReadOnlyHint'))
                 : '');
             return true;
         }
@@ -821,12 +854,12 @@
             var sp = F.splitPath(path), dir = F.resolve(F.home(), sp.dir);
             if (!dir || !dir.children || !dir.home || !F.validName(sp.base)) {
                 await newTab();
-                say(path + ': no such file, and one can\'t be made there', true);
+                say(T('ws.error.cannotCreate', { path: path }), true);
                 return;
             }
             var display = F.displayPath(dir).replace(/\/$/, '') + '/' + sp.base;
             await addTab({ path: display, name: sp.base, lang: languageFor(display), readOnly: false, fresh: true }, '');
-            say(display + ' is a new file. Saving creates it.');
+            say(T('ws.status.newFile', { path: display }));
         }
 
         /* At docs.yavc.app the Editor starts for documents (docs-design,
@@ -880,7 +913,7 @@
         function saveCommand() {
             var standIn = hostCommands.standIn();
             if (!standIn) return save();
-            if (standIn.disabled) { say(standIn.reason || standIn.label + ' is not available now.', true); return false; }
+            if (standIn.disabled) { say(standIn.reason || T('ws.error.notAvailableNow', { label: standIn.label }), true); return false; }
             return standIn.run();
         }
 
@@ -896,13 +929,13 @@
         async function writeTo(t, path, strict) {
             if (current() === t && pageActive()) {
                 await visual.api.sync();
-                if (destroyed || current() !== t) throw new Error('The document changed before saving.');
+                if (destroyed || current() !== t) throw new Error(T('ws.error.changedBeforeSaving'));
             }
             var text = submittedText(t),format=sourceFormat(t);
             var ticket = t.saveTicket = (t.saveTicket || 0) + 1;
             t.savePending = (t.savePending || 0) + 1;
             var pending = (t.saveQueue || Promise.resolve()).then(function () {
-                if (destroyed || tabs.indexOf(t) < 0) { throw new Error('The document was closed before its queued save could run.'); }
+                if (destroyed || tabs.indexOf(t) < 0) { throw new Error(T('ws.error.closedBeforeQueuedSave')); }
                 return writeSubmitted(t, path, text, ticket,format);
             });
             t.saveQueue = pending.catch(function () { });
@@ -927,15 +960,15 @@
         }
         async function writeSubmitted(t, path, text, ticket,format) {
             requireNative(t.path===path ? t.name : path);
-            if (current() === t) { say('Saving…'); }
+            if (current() === t) { say(T('ws.status.saving')); }
             if (resources) {
                 var accepted;
-                if (t.path === path && t.resource) {var currentFormat=sourceFormat(t);if(currentFormat.encoding!==format.encoding||currentFormat.bom!==format.bom)throw new Error('The source encoding changed before this queued save. Save again.');accepted = await resources.write(t.resource, text);}
-                else if (t.path === path && !t.fresh) throw new Error('The recovered draft has no matching revision.' + (fileCommandsOff ? '' : ' Use Save As to preserve a copy.'));
+                if (t.path === path && t.resource) {var currentFormat=sourceFormat(t);if(currentFormat.encoding!==format.encoding||currentFormat.bom!==format.bom)throw new Error(T('ws.error.encodingChanged'));accepted = await resources.write(t.resource, text);}
+                else if (t.path === path && !t.fresh) throw new Error(T('ws.error.noMatchingRevision', { keep: fileCommandsOff ? 'no' : 'yes' }));
                 else accepted = await resources.create(path, text,format);
                 return acceptResource(t, accepted, text, ticket);
             }
-            throw new Error('This host has no revision-safe writer. Save a copy on a supported host or download the source.');
+            throw new Error(T('ws.error.noSafeWriter'));
         }
 
         async function saveAs() {
@@ -949,7 +982,7 @@
             /* The dialog stays open while the file is written, and says
                there why it couldn't be. */
             var res = await FB.pick(F, {
-                mode: 'save', title: t.readOnly ? 'Save a Copy' : 'Save As', host: root, start: (F && F.resolve(F.home(), '~/Documents')) ? '~/Documents' : '~',
+                mode: 'save', title: t.readOnly ? T('ws.dialog.saveCopyTitle') : T('ws.dialog.saveAsTitle'), host: root, start: (F && F.resolve(F.home(), '~/Documents')) ? '~/Documents' : '~',
                 start: startDir, name: name, current: t.readOnly ? null : t.path, computer: true,
                 commit: function (c) { return c.download ? true : writeTo(t, c.path, true); }
             });
@@ -958,7 +991,7 @@
                 await loadScript(resourceAsset('text-codec.js'));
                 var format=sourceFormat(t),bytes=window.yavcTextCodec.encode((format.bom?'\ufeff':'')+submittedText(t),format.encoding);
                 download(res.download, new Blob([bytes], { type: 'text/plain;charset='+format.encoding }));
-                say('Downloaded ' + res.download + '. The tab still holds your text.');
+                say(T('ws.status.downloadedTabKept', { name: res.download }));
                 return false;
             }
             return true;
@@ -984,18 +1017,18 @@
             if (current() === t) view.dispatch({ effects: effects }); else t.state = t.state.update({ effects: effects }).state;
             await refreshAccess(t, !!syncError); if (destroyed || !tabs.includes(t)) return false;
             renderTabs(); announce(); keep();
-            if (current() === t) say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + (shownName(t, false) || 'this document') + (t.modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
+            if (current() === t) say(syncError ? T('ws.status.savedSyncFailed', { message: syncError.message }) : T('ws.status.saved', { named: shownName(t, false) ? 'yes' : 'no', name: shownName(t, false), modified: t.modified ? 'yes' : 'no' }), !!syncError);
             return true;
         }
         async function copyResource(t,requestedFormat) {
             if (current() === t && pageActive()) {
                 await visual.api.sync();
-                if (destroyed || current() !== t) throw new Error('The document changed before Save As.');
+                if (destroyed || current() !== t) throw new Error(T('ws.error.changedBeforeSaveAs'));
             }
             var text = submittedText(t),format=window.yavcContentResources.format(requestedFormat||sourceFormat(t)), ticket = t.saveTicket = (t.saveTicket || 0) + 1;
             t.savePending = (t.savePending || 0) + 1;
             var pending = (t.saveQueue || Promise.resolve()).then(async function () {
-                if (destroyed || tabs.indexOf(t) < 0) throw new Error('The document closed before Save As.');
+                if (destroyed || tabs.indexOf(t) < 0) throw new Error(T('ws.error.closedBeforeSaveAs'));
                 var accepted = await resources.saveAs(Object.assign({ name: t.name, sourceResource: t.path },format), text, { host: root, signal: styleLifetime.signal, checkName:function (name) {try{requireNative(name);return null;}catch(err){return err.message;}} });
                 return accepted ? acceptResource(t, accepted, text, ticket) : false;
             });
@@ -1007,30 +1040,30 @@
             var t=current();if(!t||!resources||!resources.canSaveAs())return;
             if(pageActive())await visual.api.sync();
             if(destroyed||current()!==t)return;
-            var text=submittedText(t),formats=[['utf8','UTF-8',{encoding:'utf-8',bom:false}],['utf8bom','UTF-8 with Signature',{encoding:'utf-8',bom:true}],['utf16le','UTF-16 Little Endian',{encoding:'utf-16le',bom:true}],['utf16be','UTF-16 Big Endian',{encoding:'utf-16be',bom:true}]].filter(function(item){return resources.canFormat(item[2]);}),format=sourceFormat(t),selected=formats.find(function(item){return item[2].encoding===format.encoding&&item[2].bom===format.bom;})||formats[0];
+            var text=submittedText(t),formats=[['utf8','UTF-8',{encoding:'utf-8',bom:false}],['utf8bom',T('ws.encoding.utf8Signature'),{encoding:'utf-8',bom:true}],['utf16le',T('ws.encoding.utf16le'),{encoding:'utf-16le',bom:true}],['utf16be',T('ws.encoding.utf16be'),{encoding:'utf-16be',bom:true}]].filter(function(item){return resources.canFormat(item[2]);}),format=sourceFormat(t),selected=formats.find(function(item){return item[2].encoding===format.encoding&&item[2].bom===format.bom;})||formats[0];
             if(!selected)return;
             function unchanged(){return !destroyed&&current()===t&&submittedText(t)===text;}
-            var value=await window.yavcDialog.askText('Save Encoded Copy','Encoding',selected[0],{choices:formats.map(function(item){return [item[0],item[1]];}),okLabel:'Choose Destination…',help:'Choose the encoding for the copy. The original file stays unchanged.',signal:styleLifetime.signal,validate:function(value){return !unchanged()?'The document changed. Cancel and try again.':formats.some(function(item){return item[0]===value;})?null:'Choose an encoding.';}});
+            var value=await window.yavcDialog.askText(T('ws.dialog.encodedCopyTitle'),T('ws.dialog.encodingLabel'),selected[0],{choices:formats.map(function(item){return [item[0],item[1]];}),okLabel:T('ws.dialog.chooseDestination'),help:T('ws.dialog.encodedCopyHelp'),signal:styleLifetime.signal,validate:function(value){return !unchanged()?T('ws.error.changedTryAgain'):formats.some(function(item){return item[0]===value;})?null:T('ws.error.chooseEncoding');}});
             if(value!=null&&unchanged())return copyResource(t,formats.find(function(item){return item[0]===value;})[2]);
         }
 
         var download = window.yavcUtil.download;
         async function exportDocument(format,options) {
-            var tab = current(); if (!tab || tab.lang !== 'markdown') { throw new Error('Choose a Markdown document to export.'); }
+            var tab = current(); if (!tab || tab.lang !== 'markdown') { throw new Error(T('ws.error.chooseMarkdown')); }
             if (pageActive()) { await visual.api.sync(); }
-            if (destroyed || current() !== tab) { throw new Error('The document changed during export.'); }
+            if (destroyed || current() !== tab) { throw new Error(T('ws.error.changedDuringExport')); }
             var text = view.state.doc.toString(), directory = styleDirectory(), pictures = picturesHost(); pictures.dir = function () { return directory; };
             function unchanged() { return !destroyed && current() === tab && view.state.doc.toString() === text; }
             var enginePromise = documentEngine(text), K = await loadKit(), m = await enginePromise, E = await K.exports();
             var R=await reviewModule(),output=await R.project({text:text,engine:m,root:root,signal:styleLifetime.signal,current:unchanged,interactive:!options||options.interactive!==false,policy:options&&options.reviewPolicy});
             if(output===null)throw new DOMException('Export cancelled.','AbortError');
-            if(!unchanged())throw new Error('The document changed during export.');
+            if(!unchanged())throw new Error(T('ws.error.changedDuringExport'));
             m=m.withMacros(output,sharedMacros);
             await K.styles();
             var front = m.front(output), path = '';
             (front.entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
             var result = await E.build(format, { text: output, engine: m, stylesheet: path ? resolveReference(path, 'stylesheet', directory) : '',
-                read: function (path) { if (!unchanged()) { throw new Error('The document changed during export.'); } return window.pudlHost.fs.readText(path); }, pictures: pictures, current: unchanged });
+                read: function (path) { if (!unchanged()) { throw new Error(T('ws.error.changedDuringExport')); } return window.pudlHost.fs.readText(path); }, pictures: pictures, current: unchanged });
             /* The file is named after the document's name, which a host gives with the resource, and not after the resource's ID. */
             var shown = tab.name || (tab.path ? tab.path.split('/').pop() : ''), stem = String(shown).replace(/(?:\.docs)?\.md$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/^[\s._]+|[\s.]+$/g, '');
             result.name = (stem || 'document') + '.' + format;
@@ -1038,14 +1071,14 @@
         }
         async function downloadDocument(format) {
             window.yavcUtil.notice(el.tabs, '');
-            say('Writing the ' + format.toUpperCase() + ' file…');
-            try { var result = await exportDocument(format); download(result.name, result.blob); say('Downloaded ' + result.name + '. ' + result.warnings.join(' ')); }
+            say(T('ws.status.writingExport', { format: format.toUpperCase() }));
+            try { var result = await exportDocument(format); download(result.name, result.blob); say(T('ws.status.downloadedWarnings', { name: result.name, warnings: result.warnings.join(' ') })); }
             catch (err) { if (err.refusal) {
                     /* A PDF that cannot be written for right-to-left text can be printed, and the browser's Save as PDF lays it out; a host that has taken Print away gets the plain refusal (decision 192). */
                     var printable = err.rightToLeft && commandExists('print-document');
-                    say('Download as ' + format.toUpperCase() + ': ' + err.message + (printable ? ' Or print it and choose Save as PDF, which lays Hebrew and Arabic out correctly.' : ''), 'warn');
-                    retryButton(printable && function () { return printDocument(); }, 'Print');
-                } else if(err.name!=='AbortError')say('The document could not be exported: ' + err.message, 'problem');else say('Export cancelled.'); }
+                    say(T('ws.warn.downloadRefused', { format: format.toUpperCase(), message: err.message, printable: printable ? 'yes' : 'no' }), 'warn');
+                    retryButton(printable && function () { return printDocument(); }, T('ws.button.print'));
+                } else if(err.name!=='AbortError')say(T('ws.error.exportFailed', { message: err.message }), 'problem');else say(T('ws.status.exportCancelled')); }
         }
 
         /* === Dialogs ====================================================== */
@@ -1063,7 +1096,7 @@
         async function openChosen(path, strict) {
             /* A file that is already open here comes to the front here, with whatever is unsaved in it. */
             if (belongsToDocs(path) && !tabs.some(function (t) { return t.path === path; }) && H.fileResolution && typeof H.fileResolution.open === 'function') {
-                try { await H.fileResolution.open({ resource: path, applet: 'docs' }, { host: root }); if (!destroyed) { say('Opened ' + String(path).split('/').pop() + ' in Docs.'); } return 'docs'; }
+                try { await H.fileResolution.open({ resource: path, applet: 'docs' }, { host: root }); if (!destroyed) { say(T('ws.status.openedInDocs', { name: String(path).split('/').pop() })); } return 'docs'; }
                 catch (err) { /* Docs could not take it, so it opens here as text. */ }
                 if (destroyed) { return false; }
             }
@@ -1071,8 +1104,8 @@
         }
         async function openDialog() {
             if (!FB || !F) {
-                if (!H.fs || !H.fs.open) throw new Error('This host does not offer file selection.');
-                var chosen = await H.fs.open({host:root,title:'Open',signal:styleLifetime.signal,check:function (name) {
+                if (!H.fs || !H.fs.open) throw new Error(T('ws.error.noFileSelection'));
+                var chosen = await H.fs.open({host:root,title:T('ws.dialog.openTitle'),signal:styleLifetime.signal,check:function (name) {
                     try {requireNative(name);return null;} catch(err) {return err.message;}
                 }});
                 if (!chosen || destroyed) return;
@@ -1087,9 +1120,9 @@
             var t = current(), node = t && t.path && F ? F.resolve(F.home(), t.path) : null;
             /* It opens beside the file in front, or in ~. */
             var res = await FB.pick(F, {
-                mode: 'open', title: 'Open', host: root, computer: true, signal:styleLifetime.signal,
+                mode: 'open', title: T('ws.dialog.openTitle'), host: root, computer: true, signal:styleLifetime.signal,
                 start: node ? F.displayPath(F.realOf(node).parent) : '~',
-                check: function (r) { return F.isText(r)||resources&&!r.children&&r.home&&!r.server ? null : r.name + ' isn\'t a text file, so the editor can\'t open it.'; },
+                check: function (r) { return F.isText(r)||resources&&!r.children&&r.home&&!r.server ? null : T('ws.error.notTextFile', { path: r.name }); },
                 /* The dialog stays open while the file is read, and says
                    there why it couldn't be. */
                 commit: function (c) { return c.file ? openFromComputer(c.file, true) : openChosen(c.path, true); }
@@ -1102,12 +1135,12 @@
         async function openFromComputer(file, strict) {
             requireNative(file.name);
             function fail(msg) { if (strict) { throw new Error(msg); } say(msg, true); }
-            if (file.size > COMPUTER_MAX) { return fail(file.name + ' is larger than 5 MB, too large to edit here.'); }
+            if (file.size > COMPUTER_MAX) { return fail(T('ws.error.tooLarge', { name: file.name })); }
             await loadScript(resourceAsset('text-codec.js'));
             var decoded = window.yavcTextCodec.decode(new Uint8Array(await file.arrayBuffer()));
             if(destroyed)return false;
             var text = decoded.bom?decoded.text.slice(1):decoded.text;
-            if (text.indexOf('\0') >= 0) { return fail(file.name + ' isn\'t a text file, so the editor can\'t open it.'); }
+            if (text.indexOf('\0') >= 0) { return fail(T('ws.error.notTextFile', { path: file.name })); }
             await importedDocument(file.name,text,{encoding:decoded.encoding,bom:decoded.bom});
         }
         async function importWordBuffer(buffer,name) {
@@ -1116,14 +1149,14 @@
             var got=await window.yavcWordImport.docx(buffer,{kit:K,signal:styleLifetime.signal,current:stillCurrent});
             if(!stillCurrent())return false;
             await loadScript(K.here+'office-input.js'+K.stamp);
-            var accepted=await window.yavcOfficeInput.report({title:'Word Import Report',root:root,signal:styleLifetime.signal,current:stillCurrent,
-                summary:'The new native copy contains '+got.pictures+' image(s) and '+got.notes+' note(s). The original Word file stays unchanged.',messages:got.report});
+            var accepted=await window.yavcOfficeInput.report({title:T('ws.dialog.wordReportTitle'),root:root,signal:styleLifetime.signal,current:stillCurrent,
+                summary:T('ws.dialog.wordReportSummary',{pictures:got.pictures,notes:got.notes}),messages:got.report});
             if(!accepted)return false;
             return importedDocument(String(name||'Imported Word').replace(/\.docx$/i,'')+'.docs.md',got.text,undefined,stillCurrent);
         }
         async function importWord(){
             var owner=current(),K=await loadKit();await loadScript(K.here+'office-input.js'+K.stamp);
-            var selected=await window.yavcOfficeInput.pick({title:'Import Word',extension:'.docx',root:root,signal:styleLifetime.signal,current:function(){return !destroyed&&current()===owner;},browser:FB,fs:F,bytes:H.contentBytes});
+            var selected=await window.yavcOfficeInput.pick({title:T('ws.dialog.importWordTitle'),extension:'.docx',root:root,signal:styleLifetime.signal,current:function(){return !destroyed&&current()===owner;},browser:FB,fs:F,bytes:H.contentBytes});
             if(!selected||destroyed||current()!==owner)return false;
             return importWordBuffer(selected.buffer,selected.name);
         }
@@ -1134,16 +1167,16 @@
             if(guard&&!guard())return false;
             var t={path:null,name:name,lang:languageFor(name),readOnly:false,format:format};await addTab(t,text,guard);
             if(!tabs.includes(t))return false;t.saved=null;t.modified=true;renderTabs();
-            say('Opened '+name+'. Save As keeps a native copy through this host.');
+            say(T('ws.status.openedImported',{name:name}));
         }
 
         /* === The Explorer pane ============================================ */
 
         function setupExplorer() {
-            var back='<button type="button" class="btn btn-sm ed-navigation-back" data-close-navigation><span class="glyph" data-glyph="back" aria-hidden="true"></span>Back to Document</button>';
-            el.outline.innerHTML=back+'<h3 class="ed-pane-title">Outline</h3><div class="ed-outline-tools" role="group" aria-label="Section Order"><button type="button" class="btn btn-sm" data-section-move="up"><span class="glyph" data-glyph="arrow-up" aria-hidden="true"></span>Move Up</button><button type="button" class="btn btn-sm" data-section-move="down"><span class="glyph" data-glyph="arrow-down" aria-hidden="true"></span>Move Down</button></div><div class="ed-outline-panel" data-outline-tree></div>';
+            var back='<button type="button" class="btn btn-sm ed-navigation-back" data-close-navigation><span class="glyph" data-glyph="back" aria-hidden="true"></span>'+W('ws.pane.backToDocument')+'</button>';
+            el.outline.innerHTML=back+'<h3 class="ed-pane-title">'+W('ws.pane.outlineTitle')+'</h3><div class="ed-outline-tools" role="group"'+WA('ws.pane.sectionOrder')+'><button type="button" class="btn btn-sm" data-section-move="up"><span class="glyph" data-glyph="arrow-up" aria-hidden="true"></span>'+W('ws.pane.moveUp')+'</button><button type="button" class="btn btn-sm" data-section-move="down"><span class="glyph" data-glyph="arrow-down" aria-hidden="true"></span>'+W('ws.pane.moveDown')+'</button></div><div class="ed-outline-panel" data-outline-tree></div>';
             if(F && FB){
-            el.explorer.innerHTML=back+'<h3 class="ed-pane-title">Files</h3><div class="ed-files-panel">'+FB.markup.body({list:false,treeLabel:'Files'})+'</div>';
+            el.explorer.innerHTML=back+'<h3 class="ed-pane-title">'+W('ws.pane.files')+'</h3><div class="ed-files-panel">'+FB.markup.body({list:false,treeLabel:T('ws.pane.files')})+'</div>';
 
             el.explorer.querySelector('[data-close-navigation]').addEventListener('click',function () {compactNavigation('document');});
             explorer = FB.create(el.explorer.querySelector('.ed-files-panel'), F, {
@@ -1154,7 +1187,7 @@
                     if (r.kind === 'link') { window.open(r.url, '_blank', 'noopener'); return; }
                     if (r.kind === 'app' || !F.isText(r)) {
                         var url = F.publicUrl(r);
-                        if (url) { window.open(url, '_blank', 'noopener'); } else { say(node.name + ' isn\'t a file the editor can open.', true); }
+                        if (url) { window.open(url, '_blank', 'noopener'); } else { say(T('ws.error.notEditorFile', { name: node.name }), true); }
                         return;
                     }
                     openChosen(F.displayPath(r)).then(function (opened) {if(opened && opened !== 'docs' && root.clientWidth<=700)compactNavigation('document');});
@@ -1230,7 +1263,7 @@
             if (tab && tab.path) { url.searchParams.set('file', tab.path); } else { url.searchParams.delete('file'); }
             url.searchParams.set('line', String(entry.line)); return url.href;
         }
-        function refreshOutline() { return loadOutline().catch(function (err) { if (!destroyed) { say('The outline could not be updated: ' + err.message, true); } }); }
+        function refreshOutline() { return loadOutline().catch(function (err) { if (!destroyed) { say(T('ws.error.outlineFailed', { message: err.message }), true); } }); }
         async function loadOutline() {
             var revision = ++outlineRevision, tab = current();
             if (!view || !el.outline.querySelector('[data-outline-tree]')) { return; }
@@ -1252,8 +1285,8 @@
             }
             place.replaceChildren();
             outlineRenderedOwner = tab; outlineRenderedShape = shape;
-            if (!entries.length) { var empty = document.createElement('p'); empty.className = 'ed-outline-empty'; empty.textContent = tab && tab.lang === 'markdown' ? 'No document headings yet.' : 'Outline is available for Markdown files.'; place.append(empty); outlinePendingFocus = null; outlineTarget = -1; outlineControls(); return; }
-            var tree = document.createElement('ul'); tree.className = 'tree'; tree.setAttribute('aria-label', 'Document Outline'); tree.setAttribute('data-tree-toggles', 'buttons');
+            if (!entries.length) { var empty = document.createElement('p'); empty.className = 'ed-outline-empty'; empty.textContent = tab && tab.lang === 'markdown' ? T('ws.outline.noHeadings') : T('ws.outline.markdownOnly'); place.append(empty); outlinePendingFocus = null; outlineTarget = -1; outlineControls(); return; }
+            var tree = document.createElement('ul'); tree.className = 'tree'; tree.setAttribute('aria-label', T('ws.pane.outline')); tree.setAttribute('data-tree-toggles', 'buttons');
             var nodes = [];
             entries.forEach(function (entry, i) {
                 var item = document.createElement('li'), link = document.createElement('a'); link.href = headingHref(entry); link.textContent = entry.title; link.dataset.outlineIndex = String(i); link.draggable = !tab.readOnly; link.setAttribute('data-tree-label', entry.title); item.append(link); nodes.push(item);
@@ -1275,7 +1308,7 @@
                 await refreshOutline();
                 if (destroyed || current() !== tab || view.state.doc.toString() !== outlineText) { return; }
                 var matches = outlineEntries.map(function (heading, i) { return outlineKey(outlineEntries, heading) === identity ? i : -1; }).filter(function (i) { return i >= 0; });
-                if (matches.length !== 1) { say('The document headings changed. Choose the heading again.'); return; }
+                if (matches.length !== 1) { say(T('ws.error.headingsChangedHeading')); return; }
                 index = matches[0]; entry = outlineEntries[index];
             }
             if (pageActive()) { await visual.api.reload(); }
@@ -1298,10 +1331,10 @@
             try {
                 if (pageActive()) { await visual.api.sync(); }
                 var text = view.state.doc.toString(), m = await mdEngine();
-                if (destroyed || current() !== tab || view.state.doc.toString() !== text) { scheduleOutline(); if (!destroyed) { say('The document changed. Choose the section again.', true); } return; }
+                if (destroyed || current() !== tab || view.state.doc.toString() !== text) { scheduleOutline(); if (!destroyed) { say(T('ws.error.changedChooseSection'), true); } return; }
                 if (text !== outlineText) {
                     var entries = m.outline(text);
-                    function rebind(heading) { var identity = outlineKey(originalEntries, heading), matches = entries.filter(function (candidate) { return outlineKey(entries, candidate) === identity; }); if (matches.length !== 1) { throw new Error('The document headings changed. Choose the section again.'); } return matches[0]; }
+                    function rebind(heading) { var identity = outlineKey(originalEntries, heading), matches = entries.filter(function (candidate) { return outlineKey(entries, candidate) === identity; }); if (matches.length !== 1) { throw new Error(T('ws.error.headingsChanged')); } return matches[0]; }
                     entry = rebind(entry); if (destination) { destination = rebind(destination); }
                 }
                 var request = { text: text, from: entry.from };
@@ -1317,7 +1350,7 @@
                 outlineTarget = next; outlineControls();
                 if (next >= 0) { tab.navigationLine = outlineEntries[next].line; announce(); }
                 if (next >= 0) { var link = el.outline.querySelector('[data-outline-index="' + next + '"]'); if (link) { link.focus(); } }
-                say('The section moved. Undo restores its previous position.');
+                say(T('ws.status.sectionMoved'));
             } catch (err) { if (!destroyed) { say(err.message, true); } }
         }
         function toggleOutline() {
@@ -1411,7 +1444,7 @@
             commandsChanged();
         }
         function setWrap(on, keepIt) {
-            if(keepIt&&longLinesActive()){say('Line wrapping is unavailable while a line exceeds 65,536 characters.',true);return;}
+            if(keepIt&&longLinesActive()){say(T('ws.reason.wrapUnavailable'),true);return;}
             wrapOn = !!on;
             if (view) { view.dispatch({ effects: wrapComp.reconfigure(wrapOn&&!longLinesActive() ? CM.EditorView.lineWrapping : []) }); }
             if (keepIt) { saveSetting({ wrap: wrapOn }); }
@@ -1453,9 +1486,9 @@
         function readsAsPreview() { var t = current(); return viewMode === 'preview' || !!(t && t.readOnly && viewMode !== 'text'); }
         function pagedView(mode) { return mode === 'document'; }
         function pageLayout(layout) {
-            var count = layout.count + (layout.count === 1 ? ' page' : ' pages');
+            var count = T('ws.status.pages', { count: layout.count });
             if (el.pages.textContent !== count) { el.pages.textContent = count; }
-            pageNotice(layout.problem || (layout.oversized ? 'An indivisible block is taller than the page. Shorten it or enlarge the page before printing.' : ''));
+            pageNotice(layout.problem || (layout.oversized ? T('ws.warn.blockTallerThanPage') : ''));
         }
         /* The page lays out many times and writes what it shows each time, so a write that changes nothing is left out (decision 197). */
         function pageNotice(message) {
@@ -1513,7 +1546,7 @@
             var n = el.tabs.previousElementSibling; if (!n || !n.classList.contains('yavc-notice')) { return; }
             n.querySelectorAll('.notice-actions').forEach(function (x) { x.remove(); });
             if (!again) { return; }
-            var actions = document.createElement('div'), button = document.createElement('button'); actions.className = 'notice-actions'; button.type = 'button'; button.className = 'btn'; button.textContent = label || 'Try Again';
+            var actions = document.createElement('div'), button = document.createElement('button'); actions.className = 'notice-actions'; button.type = 'button'; button.className = 'btn'; button.textContent = label || T('ws.button.tryAgain');
             button.addEventListener('click', function () { again(); }); actions.append(button); n.querySelector('.notice-content').append(actions);
         }
         /* printProblem is the reason the last try printed nothing, for print@1, which must not answer as if it had printed. */
@@ -1531,7 +1564,7 @@
                 if (printFrame) { printFrame.remove(); printFrame = null; }
                 await E.prepare({ text: output, engine: m, stylesheet: currentSharedStyle, pictures: picturesHost(), read: window.pudlHost.fs.readText, current: unchanged,
                     renderPages: async function (surface, page) {
-                        if (!unchanged()) { throw new Error('The document changed during print preparation.'); }
+                        if (!unchanged()) { throw new Error(T('ws.error.changedDuringPrint')); }
                         var d = P.surface(surface, page), flow = document.createElement('div'); flow.className = 'doc-page-flow';
                         Array.from(surface.querySelectorAll('.dinah-src[data-start],.doc-block,.dinah-block')).reverse().forEach(function (node) { node.replaceWith.apply(node, Array.from(node.childNodes)); });
                         flow.append.apply(flow, Array.from(surface.childNodes)); surface.append(flow);
@@ -1539,14 +1572,14 @@
                         P.fitTables(flow);
                         var frameTitles = P.tagFrames(flow), blocks = P.blocks(flow), layout = P.plan(blocks, page);
                         /* A page that cannot be laid out is a refusal the person can act on, shown as the other refusals are, in a notice that stays beside the tabs. */
-                        if (layout.problem || layout.oversized) { var tooTall = new Error(layout.problem || 'A block is taller than the page. Shorten it or enlarge the page before printing.'); tooTall.refusal = true; throw tooTall; }
-                        var frame = document.createElement('iframe'); frame.className = 'ed-print-frame'; frame.title = 'Document Print'; frame.inert = true; frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true'); document.body.append(frame); printFrame = frame;
+                        if (layout.problem || layout.oversized) { var tooTall = new Error(layout.problem || T('ws.error.blockTallerThanPage')); tooTall.refusal = true; throw tooTall; }
+                        var frame = document.createElement('iframe'); frame.className = 'ed-print-frame'; frame.title = T('ws.print.frameTitle'); frame.inert = true; frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true'); document.body.append(frame); printFrame = frame;
                         var doc = frame.contentDocument;
                         // A static standards-mode shell keeps table typography
                         // consistent with the document used for measurement.
                         doc.open();doc.write('<!doctype html><html><head></head><body></body></html>');doc.close();
                         frame.contentWindow.addEventListener('afterprint', function () { frame.remove(); if (printFrame === frame) { printFrame = null; } }, { once: true });
-                        doc.title = t.name || 'Document';
+                        doc.title = t.name || T('ws.print.defaultTitle');
                         document.querySelectorAll('head link[rel="stylesheet"], head style').forEach(function (node) { var copy = node.cloneNode(true); if (copy.tagName === 'STYLE' && window.yavcUtil.nonce()) { copy.nonce = window.yavcUtil.nonce(); } doc.head.append(copy); });
                         var css = doc.createElement('style'); if (window.yavcUtil.nonce()) { css.nonce = window.yavcUtil.nonce(); } css.textContent = '@page{size:' + page.width + 'pt ' + page.height + 'pt;margin:0}html,body{margin:0;padding:0;background:white} .doc-print-sheet{box-sizing:border-box;break-after:page;break-inside:avoid;margin:0!important;min-height:0!important;height:' + d.height + 'px!important;background-image:none!important;print-color-adjust:exact;-webkit-print-color-adjust:exact} .doc-print-sheet:last-child{break-after:auto} .doc-print-sheet .sc-page-break{display:none}'; doc.head.append(css);
                         var at = 0, starts = [0].concat(layout.gaps.map(function (gap) { return gap.index; })).concat(blocks.length);while(starts.length<layout.count+1)starts.push(blocks.length);
@@ -1559,14 +1592,14 @@
                             header.style.top = (page.margins[1] / 1.5 - 8) + 'px'; footer.style.top = ((page.height - page.margins[3] / 2) / .75 - 8) + 'px'; layer.append(header, footer); sheet.append(layer);
                             doc.body.append(sheet);
                         }
-                        await Promise.all(Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map(function (link) { return link.sheet ? Promise.resolve() : new Promise(function (resolve, reject) { link.onload = resolve; link.onerror = function () { reject(new Error('A print stylesheet could not load.')); }; }); }));
+                        await Promise.all(Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map(function (link) { return link.sheet ? Promise.resolve() : new Promise(function (resolve, reject) { link.onload = resolve; link.onerror = function () { reject(new Error(T('ws.error.printStylesheet'))); }; }); }));
                         await doc.fonts.ready; await Promise.all(Array.from(doc.images).map(function (img) { return img.decode(); }));
                         doc.querySelectorAll('.doc-print-sheet').forEach(function(sheet){P.closePrintTables(sheet,d);});
-                        if (!unchanged()) { frame.remove(); throw new Error('The document changed during print preparation.'); }
-                        printProblem = ''; frame.contentWindow.print(); say('Print uses the document page size and margins. Turn off browser headers and footers and select the matching paper size.');
+                        if (!unchanged()) { frame.remove(); throw new Error(T('ws.error.changedDuringPrint')); }
+                        printProblem = ''; frame.contentWindow.print(); say(T('ws.status.printHint'));
                     }
                 });
-            } catch (err) { printProblem = err.message; if (printFrame) { printFrame.remove(); printFrame = null; } if (err.refusal) { say('Print: ' + err.message, 'warn'); retryButton(err.retry && printDocument); } else { say('The document could not be printed: ' + err.message, true); } }
+            } catch (err) { printProblem = err.message; if (printFrame) { printFrame.remove(); printFrame = null; } if (err.refusal) { say(T('ws.warn.printRefused', { message: err.message }), 'warn'); retryButton(err.retry && printDocument); } else { say(T('ws.error.printFailed', { message: err.message }), true); } }
         }
 
         /* A call to one of the server's admin APIs, signing in again when the
@@ -1682,10 +1715,10 @@
             var rich=pageActive()?visual.api.footnoteSelection():null,text=view.state.doc.toString(),selection=view.state.selection;
             function unchanged(){return !destroyed&&current()===t&&!t.readOnly&&!readsAsPreview()&&view.state.doc.toString()===text&&(rich?rich.current():view.state.selection.eq(selection));}
             if(!unchanged())return;
-            if(pageActive()&&!rich){say('Place the caret in a paragraph before inserting a footnote.',true);return;}
+            if(pageActive()&&!rich){say(T('ws.error.footnoteCaret'),true);return;}
             var tree=m.doc(text),used=new Set();function collect(node){if(node.attrs&&node.attrs.label)used.add(node.attrs.label);(node.content||[]).forEach(collect);}collect(tree);
-            if(used.size>=256){say('A document supports at most 256 footnotes.',true);return;}
-            var value=await window.yavcDialog.askText('Insert Footnote','Footnote Text','',{multiline:true,okLabel:'Insert',signal:styleLifetime.signal,help:isDocs?'The reference is inserted after the selection. You can format the note on the page.':'The reference is inserted after the selection.',validate:function(value){if(!unchanged())return 'The document or selection changed. Cancel and try again.';return !value.trim()?'Enter the footnote text.':value.length>16384?'Footnote text is limited to 16,384 characters.':null;}});
+            if(used.size>=256){say(T('ws.error.footnoteLimit'),true);return;}
+            var value=await window.yavcDialog.askText(T('ws.dialog.footnoteTitle'),T('ws.dialog.footnoteLabel'),'',{multiline:true,okLabel:T('ws.button.insert'),signal:styleLifetime.signal,help:isDocs?T('ws.dialog.footnoteHelpDocs'):T('ws.dialog.footnoteHelp'),validate:function(value){if(!unchanged())return T('ws.error.selectionChangedTryAgain');return !value.trim()?T('ws.error.footnoteEmpty'):value.length>16384?T('ws.error.footnoteTooLong'):null;}});
             if(value==null||!unchanged())return;
             if(rich){rich.apply(value);return;}
             var index=1;while(used.has('note-'+index))index++;var label='note-'+index;
@@ -1700,22 +1733,22 @@
         }
         async function reviewModule(){var K=await loadKit();if(!window.pudlListbox)await K.loadScript(new URL('pudl-listbox.js',new URL(H.pudl,document.baseURI)).href);await K.loadScript(K.here+'review-tools.js'+K.stamp);return window.yavcReviewTools;}
         async function captureReview(selection){
-            var owner=current();if(!owner||owner.lang!=='markdown')throw new Error('Choose a Markdown document to review.');
+            var owner=current();if(!owner||owner.lang!=='markdown')throw new Error(T('ws.error.chooseMarkdownReview'));
             if(pageActive()){if(owner.readOnly)await visual.api.sync();else await visual.api.prepareEdit();}
             if(destroyed||current()!==owner)return null;
             var text=view.state.doc.toString(),selected=view.state.selection,m=await mdEngine(),range=null;
             function unchanged(){return !destroyed&&root.isConnected&&current()===owner&&view.state.doc.toString()===text&&!(pageActive()&&visual.api.pending());}
             if(!unchanged())return null;
             if(selection){
-                if(readsAsPreview()&&editingPane!=='text')throw new Error('Choose Text or an editable document view before proposing a change.');
-                if(pageActive()&&(viewMode!=='split'||editingPane!=='text')){range=await visual.api.sourceSelection();if(!range)throw new Error('This selection cannot be mapped safely. Use Text to propose the change.');}
+                if(readsAsPreview()&&editingPane!=='text')throw new Error(T('ws.error.chooseTextToPropose'));
+                if(pageActive()&&(viewMode!=='split'||editingPane!=='text')){range=await visual.api.sourceSelection();if(!range)throw new Error(T('ws.error.selectionNotMapped'));}
                 else range={from:selected.main.from,to:selected.main.to,current:function(){return view.state.selection.eq(selected);}};
                 if(!unchanged()||!range.current())return null;
             }
             var author='';m.front(text).entries.forEach(function(entry){if(entry.key==='author')author=entry.value;});
             return {text:text,engine:m,writable:!owner.readOnly,current:unchanged,from:range?range.from:0,to:range?range.to:0,selectionCurrent:range?range.current:null,author:author,
                 apply:async function(result){
-                    if(!unchanged()||owner.readOnly)throw new Error('The document changed or is no longer editable.');
+                    if(!unchanged()||owner.readOnly)throw new Error(T('ws.error.changedOrReadOnly'));
                     var changes=CM.ChangeSet.of(result.edits,text.length);if(changes.apply(view.state.doc).toString()!==result.text)throw new Error('The review result did not match its source edits.');
                     var anchor=changes.mapPos(result.edits.length?result.edits[0].from:view.state.selection.main.head,-1);
                     view.dispatch({changes:changes,selection:{anchor:anchor},annotations:[CM.Transaction.userEvent.of('input.review'),CM.isolateHistory.of('full')],scrollIntoView:true});
@@ -1728,7 +1761,7 @@
         }
         function reviewProposable(){var t=current();return !!(CM&&view&&t&&t.lang==='markdown'&&!t.readOnly&&(!readsAsPreview()||editingPane==='text'));}
         function wireReview(target){
-            target.querySelectorAll('[data-critic-raw]').forEach(function(mark){if(mark.querySelector(':scope > .pm-critic-open'))return;var button=document.createElement('button');button.type='button';button.className='btn btn-sm pm-critic-open';button.setAttribute('aria-label','Review annotation');button.title='Review annotation';button.innerHTML='<span class="glyph" data-glyph="comments" aria-hidden="true"></span>';button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();reviewTools().then(function(controller){return controller.browse(mark.getAttribute('data-critic-raw'));}).catch(function(err){say(err.message,true);});});mark.appendChild(button);});
+            target.querySelectorAll('[data-critic-raw]').forEach(function(mark){if(mark.querySelector(':scope > .pm-critic-open'))return;var button=document.createElement('button');button.type='button';button.className='btn btn-sm pm-critic-open';button.setAttribute('aria-label',T('ws.review.annotation'));button.title=T('ws.review.annotation');button.innerHTML='<span class="glyph" data-glyph="comments" aria-hidden="true"></span>';button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();reviewTools().then(function(controller){return controller.browse(mark.getAttribute('data-critic-raw'));}).catch(function(err){say(err.message,true);});});mark.appendChild(button);});
         }
         function pageActive() { return !!(visual.api && visual.api.active()); }
         /* === Settled ==========================================================
@@ -1980,7 +2013,7 @@
             } catch (err) {
                 if (gen !== visual.gen || destroyed) { return; }
                 await setView(mode === 'document' ? 'visual' : 'text');
-                say('The page could not be made. Using ' + viewMode + ' view: ' + (err && err.message || err), 'warn');
+                say(T('ws.warn.pageFailed', { view: viewMode, message: err && err.message || err }), 'warn');
                 return;
             }
             announce(); keep();
@@ -2018,7 +2051,7 @@
                 /* A change to the shared definitions is drawn by documentEngine. */
                 await documentEngine();
                 if (!destroyed && revision === styleRevision) { if (pagedView(viewMode)) { await configurePages(); if (visual.api) { visual.api.repaginate(); } if (previewPages) { previewPages.refresh(); } } commandsChanged(); }
-            } catch (err) { if (!destroyed && revision === styleRevision) { say('Styles could not be applied: ' + err.message, true); } }
+            } catch (err) { if (!destroyed && revision === styleRevision) { say(T('ws.error.stylesFailed', { message: err.message }), true); } }
         }
         async function editStyles(shared) {
             var t = current(); if (!t || t.readOnly) { return; }
@@ -2044,7 +2077,7 @@
         }
         function schedulePreview() {
             clearTimeout(visual.timer);
-            visual.timer = setTimeout(function () { drawPreview().catch(function (err) { say('The preview could not be drawn: ' + (err && err.message || err), true); }); }, 250);
+            visual.timer = setTimeout(function () { drawPreview().catch(function (err) { say(T('ws.error.previewFailed', { message: err && err.message || err }), true); }); }, 250);
         }
         async function drawPreview() {
             var gen = visual.gen, t = current(), source = view.state.doc.toString(), m = await documentEngine(source);
@@ -2068,7 +2101,7 @@
             applyPlace();
             var problems = p.problems || [];
             if (problems.length) {
-                say((problems.length === 1 ? 'One problem' : problems.length + ' problems') + (problems[0].line ? ', line ' + problems[0].line : '') + ': ' + problems[0].message, false);
+                say(T('ws.status.previewProblem', { count: problems.length, line: problems[0].line || 0, message: problems[0].message }), false);
             } else { say(''); }
         }
         /* A place in the document, as an opaque string (docs/editing-settings-contract.md, "A read-only instance"): the line of the block at the top of the pane, with a hash of that
@@ -2139,14 +2172,14 @@
                 if (destroyed || current() !== t) return;
                 var front = m.front(text);
                 function unchanged() { return !destroyed && current() === t && !t.readOnly && view.state.doc.toString() === text; }
-                var r = await window.yavcMdEditor.askProperties(front, { title: 'Properties of ' + (t.name || 'the Document'), current: unchanged, signal: styleLifetime.signal });
+                var r = await window.yavcMdEditor.askProperties(front, { title: T('ws.dialog.propertiesTitle', { named: t.name ? 'yes' : 'no', name: t.name }), current: unchanged, signal: styleLifetime.signal });
                 if (!r || !r.order.length) { return; }
-                if (!unchanged()) { say('The document changed while the dialog was open, so the properties were not written. Try again.', true); return; }
+                if (!unchanged()) { say(T('ws.error.propertiesChanged'), true); return; }
                 var next = m.frontset({ text: text, set: r.set, order: r.order }).text;
                 var a = 0;
                 while (a < text.length && a < next.length && text[text.length - 1 - a] === next[next.length - 1 - a]) { a++; }
                 view.dispatch({ changes: { from: 0, to: text.length - a, insert: next.slice(0, next.length - a) }, userEvent: 'input' });
-                say('The properties were changed.');
+                say(T('ws.status.propertiesChanged'));
             } catch (err) { say(String(err && err.message || err), true); }
         }
         /* Where the document's pictures are, for the kit's picture dialog
@@ -2176,19 +2209,19 @@
         function openDiagram(reference, report) {
             report = report || function (text) { say(text, true); };
             reference = String(reference || '');
-            if (!/\.(d2|mmd|mermaid|canvas)$/i.test(reference) || /[:\\?#\u0000-\u001f\u007f]/.test(reference) || reference.startsWith('//') || reference.startsWith('~') && !reference.startsWith('~/')) { report('The diagram is not a local D2, Mermaid or Canvas file, so it cannot be opened.'); return false; }
+            if (!/\.(d2|mmd|mermaid|canvas)$/i.test(reference) || /[:\\?#\u0000-\u001f\u007f]/.test(reference) || reference.startsWith('//') || reference.startsWith('~') && !reference.startsWith('~/')) { report(T('ws.error.diagramNotLocal')); return false; }
             var directory = styleDirectory();
-            if (!/^(~\/|\/)/.test(reference) && !directory && typeof hostServices.resolvePath !== 'function') { report('Save this document first, so the diagram beside it can be found.'); return false; }
+            if (!/^(~\/|\/)/.test(reference) && !directory && typeof hostServices.resolvePath !== 'function') { report(T('ws.error.diagramSaveFirst')); return false; }
             var path = window.yavcStyleTools ? resolveReference(reference, 'diagram', directory) : reference;
-            if (!/^(~\/|\/(?!\/))/.test(path)) { report('The diagram\'s place cannot be worked out here.'); return false; }
-            if (!canOpenDiagram()) { report('Nothing here opens a diagram file for editing.'); return false; }
+            if (!/^(~\/|\/(?!\/))/.test(path)) { report(T('ws.error.diagramPlace')); return false; }
+            if (!canOpenDiagram()) { report(T('ws.error.diagramNoOpener')); return false; }
             /* A host that opens files itself is asked first (contentWorkspace.openDiagram,
                docs/content-workspace-contract.md); it says whether it took the request. */
             if (typeof hostServices.openDiagram === 'function') {
                 var took = false;
                 try { took = hostServices.openDiagram(path, { host: root, document: current() && current().path || null }) === true; } catch (err) { report(String(err && err.message || err)); return false; }
                 if (took) { return true; }
-                if (!(window.pudlApplets && window.pudlApplets.can && window.pudlApplets.request && window.pudlApplets.can('diagram'))) { report('This application could not open the diagram.'); return false; }
+                if (!(window.pudlApplets && window.pudlApplets.can && window.pudlApplets.request && window.pudlApplets.can('diagram'))) { report(T('ws.error.diagramNotOpened')); return false; }
             }
             window.pudlApplets.request('diagram', { path: path }, root);
             return true;
@@ -2317,22 +2350,22 @@
         function openReadFind() {
             if (!readFindBar) {
                 readFindBar = document.createElement('div'); readFindBar.className = 'ed-read-find'; readFindBar.setAttribute('role', 'search');
-                readFindBar.innerHTML = '<label class="form-label" for="read-find-' + n + '">Find</label><input class="form-input" id="read-find-' + n + '" type="search" data-role="read-find-input" autocomplete="off" spellcheck="false">' +
-                    '<button class="btn" type="button" data-role="read-find-previous">Previous</button><button class="btn" type="button" data-role="read-find-next">Next</button>' +
-                    '<span class="ed-read-find-count num" data-role="read-find-count" role="status" aria-live="polite"></span><button class="btn" type="button" data-role="read-find-close">Close</button>';
+                readFindBar.innerHTML = '<label class="form-label" for="read-find-' + n + '">' + W('ws.find.find') + '</label><input class="form-input" id="read-find-' + n + '" type="search" data-role="read-find-input" autocomplete="off" spellcheck="false">' +
+                    '<button class="btn" type="button" data-role="read-find-previous">' + W('ws.find.previous') + '</button><button class="btn" type="button" data-role="read-find-next">' + W('ws.find.next') + '</button>' +
+                    '<span class="ed-read-find-count num" data-role="read-find-count" role="status" aria-live="polite"></span><button class="btn" type="button" data-role="read-find-close">' + W('ws.find.close') + '</button>';
                 el.findPlace.appendChild(readFindBar);
                 var input = readFindBar.querySelector('input'), count = readFindBar.querySelector('[data-role="read-find-count"]'), at = -1, hits = [];
                 function collect() {
                     hits = readMatches(input.value); at = -1;
                     if (!input.value) { count.textContent = ''; return; }
-                    count.textContent = hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') : 'No matches';
+                    count.textContent = hits.length ? T('ws.find.matches', { count: hits.length }) : T('ws.find.noMatches');
                 }
                 function go(step) {
                     if (!hits.length) { collect(); } if (!hits.length) { return; }
                     at = (at + step + hits.length) % hits.length;
                     var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(hits[at]);
                     var target = hits[at].startContainer.parentElement; if (target) { target.scrollIntoView({ block: 'center' }); }
-                    count.textContent = (at + 1) + ' of ' + hits.length;
+                    count.textContent = T('ws.find.position', { at: at + 1, total: hits.length });
                 }
                 input.addEventListener('input', function () { collect(); });
                 input.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); go(event.shiftKey ? -1 : 1); } else if (event.key === 'Escape') { event.preventDefault(); el.findPlace.hidden = true; el.scroll.focus(); } });
@@ -2448,7 +2481,7 @@
             var custom=customShortcodes(),names=JSON.stringify(custom.map(function(s){return s.name;})),mounted=!!(F&&F.mounted);
             if(insertCache&&insertCache.inserts===INSERTS&&insertCache.authored===SHORTCODES&&insertCache.catalog===shortcodes&&insertCache.names===names&&insertCache.mounted===mounted)return insertCache.items;
             var disabled = function () { var t = current(); return !CM || !view || !t || !!t.readOnly || readsAsPreview(); };
-            var reason = function () { var t = current(); return readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : undefined; };
+            var reason = function () { var t = current(); return readsAsPreview() && t && !t.readOnly ? T('ws.reason.switchToInsert') : undefined; };
             var items = INSERTS.map(function (i) { return { id: i.id, label: i.label, disabled: disabled, reason: reason, run: function () { insertBlock(i); } }; });
             items.push('-');
             SHORTCODES.forEach(function (i) { items.push({ id: i.id, label: i.label, disabled: disabled, reason: reason, run: function () { insertBlock(i); } }); });
@@ -2507,7 +2540,7 @@
                 if (!t.path || t.readOnly) { return; }
                 var node = F.resolve(F.home(), t.path);
                 if (!node && t.fresh) { return; }
-                if (!node) { t.external = true; if (i === active) { say(t.path + ' was deleted or moved somewhere else. Save to keep this text.', true); } return; }
+                if (!node) { t.external = true; if (i === active) { say(T('ws.error.deletedElsewhere', { path: t.path }), true); } return; }
                 var r = F.realOf(node);
                 /* A server file changed elsewhere shows a new time; only then
                    is its text fetched. */
@@ -2549,7 +2582,7 @@
                 else { t.state = t.state.update(outsideChange(t.state, text)).state; }
             } else {
                 t.external = true;
-                if (i === active) { say(t.path + ' was changed somewhere else. Saving will replace that version with yours.', true); }
+                if (i === active) { say(T('ws.error.changedElsewhere', { path: t.path }), true); }
             }
         }
 
@@ -2561,7 +2594,7 @@
             var f = fileFrom(s);
             if (!f || !CM) { return; }
             var ticket=++stateRequest,params=new URLSearchParams(s || ''),existed=tabs.some(function (t) {return t.path===f;});function currentRequest(){return !destroyed && ticket===stateRequest;}
-            return openPath(f,false,currentRequest,params.get('view')).then(async function (opened) {if(!currentRequest())return;if (!opened) {if(F && !F.resolve(F.home(), f))await newNamed(f);else return;} var requested=isDocs ? params.get('view') || (!existed && initialMode(current(),params.get('initial-view'))) : null;if(requested){if(!supportsView(current(),requested))throw new Error('This view is unavailable for this file. Choose a supported view from the toolbar.');await setView(requested);}if(currentRequest())await restoreLine(Number(new URLSearchParams(s || '').get('line')) || 1); }).catch(function (err) {if(currentRequest())say(err.message,true);});
+            return openPath(f,false,currentRequest,params.get('view')).then(async function (opened) {if(!currentRequest())return;if (!opened) {if(F && !F.resolve(F.home(), f))await newNamed(f);else return;} var requested=isDocs ? params.get('view') || (!existed && initialMode(current(),params.get('initial-view'))) : null;if(requested){if(!supportsView(current(),requested))throw new Error(T('ws.error.viewUnavailableToolbar'));await setView(requested);}if(currentRequest())await restoreLine(Number(new URLSearchParams(s || '').get('line')) || 1); }).catch(function (err) {if(currentRequest())say(err.message,true);});
         }
         async function restoreLine(number) {
             var tab = current(); if (!view || !tab) { return; }
@@ -2771,13 +2804,12 @@
             var back = [], all = (kept.waiting || []).concat(kept.tabs), frontTab = null;
             restoring = true;
             try { frontTab = await reopen(all, back, kept.tabs[kept.front] || null); } finally { restoring = false; }
-            if (!isDocs && all.some(function (k) {return k && k.view === 'document';})) back.push('legacy page layout (open saved documents in Docs for Document view)');
+            if (!isDocs && all.some(function (k) {return k && k.view === 'document';})) back.push(T('ws.status.legacyLayout'));
             if (frontTab) { var fi = tabs.indexOf(frontTab); if (fi >= 0) { await activate(fi); } }
-            var msg = back.length ? 'Your unsaved changes to ' + back.join(', ') + ' are back.' : '';
-            if(all.some(function(k){return k&&k.history&&!k.sourceHistory;}))msg+=(msg?' ':'')+'The source and selection were restored. The previous editing history cannot be migrated.';
+            var msg = back.length ? T('ws.status.changesBack', { names: back.join(', ') }) : '';
+            if(all.some(function(k){return k&&k.history&&!k.sourceHistory;}))msg+=(msg?' ':'')+T('ws.status.historyNotMigrated');
             if (waiting.length) {
-                msg += (msg ? ' ' : '') + 'Unsaved changes to ' + waiting.map(function (k) { return k.path; }).join(', ') +
-                    ' are kept until the file can be reached again; you may need to sign in, then reload.';
+                msg += (msg ? ' ' : '') + T('ws.status.changesWaiting', { paths: waiting.map(function (k) { return k.path; }).join(', ') });
             }
             if (explorer && kept.explorer) { explorer.restore(kept.explorer); }
             keep();
@@ -2882,7 +2914,7 @@
            address that is not a page of this site, it opens a new tab. Text
            not yet saved is not on the site, which the status line says. */
         function previewNote() {
-            if (current() && current().modified) { say('Preview shows the page as it is on the site; save to see your changes there.'); }
+            if (current() && current().modified) { say(T('ws.status.previewNote')); }
         }
         /* Preview: the file's page on the site, in a window in the window
            view and in a new tab otherwise. */
@@ -2901,7 +2933,7 @@
             if(pageActive())await visual.api.sync();if(destroyed || current()!==tab)return;
             var changed=dirtyTab(tab),choice='saved';
             if(changed || !tab.path || tab.fresh){
-                choice=await window.yavcDialog.askChoice('Open in '+(isDocs?'Editor':'Docs'),'Save your changes before opening this document in the other application.',tab.path && !tab.fresh ? [['cancel','Cancel'],['saved','Open Saved Version'],['save','Save and Open',true]] : [['cancel','Cancel'],['save','Save and Open',true]]);
+                choice=await window.yavcDialog.askChoice(T('ws.dialog.openInOtherTitle',{app:isDocs?'Editor':'Docs'}),T('ws.dialog.openInOtherBody'),tab.path && !tab.fresh ? [['cancel',T('ws.button.cancel')],['saved',T('ws.button.openSaved')],['save',T('ws.button.saveAndOpen'),true]] : [['cancel',T('ws.button.cancel')],['save',T('ws.button.saveAndOpen'),true]]);
                 if(!choice || choice==='cancel' || destroyed || current()!==tab)return;
                 if(choice==='save' && (!(await save()) || dirtyTab(tab)))return;
             }
@@ -2944,9 +2976,9 @@
         }
         function refreshGoLine() {
             if (!goLineBar || goLineBar.hidden || !view) { return; }
-            goLineBar.querySelector('[data-go-line="range"]').textContent = 'of ' + view.state.doc.lines;
+            goLineBar.querySelector('[data-go-line="range"]').textContent = T('ws.goLine.of', { total: view.state.doc.lines });
             var notice = goLineBar.querySelector('[data-go-line="error"]');
-            if (!notice.hidden) { notice.querySelector('.notice-body').textContent = 'Enter a line number from 1 to ' + view.state.doc.lines + '.'; }
+            if (!notice.hidden) { notice.querySelector('.notice-body').textContent = T('ws.goLine.invalid', { total: view.state.doc.lines }); }
         }
         function showGoLine() {
             if (!view) { return; }
@@ -2956,11 +2988,11 @@
                 goLineBar = document.createElement('div');
                 goLineBar.className = 'ed-find ed-go-line';
                 goLineBar.setAttribute('role', 'region');
-                goLineBar.setAttribute('aria-label', 'Go to Line');
+                goLineBar.setAttribute('aria-label', T('ws.goLine.title')); goLineBar.setAttribute('data-wa', 'ws.goLine.title');
                 goLineBar.innerHTML = '<form class="ed-go-line-row" novalidate>' +
-                    '<label for="' + id + '">Line</label><span class="number-field"><input type="number" step="any" class="form-input" id="' + id + '" aria-describedby="' + id + '-range ' + id + '-error"></span>' +
+                    '<label for="' + id + '">' + W('ws.goLine.line') + '</label><span class="number-field"><input type="number" step="any" class="form-input" id="' + id + '" aria-describedby="' + id + '-range ' + id + '-error"></span>' +
                     '<span class="ed-go-line-range" data-go-line="range" id="' + id + '-range"></span>' +
-                    '<button type="submit" class="btn btn-sm">Go</button><button type="button" class="icon-btn ed-find-close" data-go-line="close" aria-label="Close Go to Line" title="Close (Escape)">' + window.yavcUtil.glyph('close') + '</button></form>' +
+                    '<button type="submit" class="btn btn-sm">' + W('ws.goLine.go') + '</button><button type="button" class="icon-btn ed-find-close" data-go-line="close"' + WA('ws.goLine.close') + WT('ws.goLine.closeTip') + '>' + window.yavcUtil.glyph('close') + '</button></form>' +
                     '<div class="notice danger" data-go-line="error" role="alert" id="' + id + '-error" hidden><div class="notice-content"><p class="notice-body"></p></div></div>';
                 el.surface.prepend(goLineBar);
                 if (window.pudlFields) { window.pudlFields.enhance(goLineBar); }
@@ -3016,14 +3048,14 @@
             var map = effectiveKeys(), list = [], problems = [];
             Object.keys(map).forEach(function (key) {
                 var name = map[key];
-                if (!validKey(key)) { problems.push('"' + key + '" isn\'t a key CodeMirror knows'); return; }
+                if (!validKey(key)) { problems.push(T('ws.keys.unknownKey', { key: key })); return; }
                 if (name === null) { list.push({ key: key, preventDefault: true, run: function () { return true; } }); return; }
                 var run = COMMANDS[name];
                 if (run && !commandExists(name)) { list.push({ key: key, preventDefault: true, run: function () { return true; } }); return; }
-                if (!run) { problems.push('there is no command called "' + name + '"'); return; }
+                if (!run) { problems.push(T('ws.keys.unknownCommand', { name: name })); return; }
                 list.push({ key: key, preventDefault: true, run: function () { run(); return true; } });
             });
-            keyProblems = problems.length ? 'In the key bindings, ' + problems.join(', and ') + '.' : '';
+            keyProblems = problems.length ? T('ws.keys.problems', { problems: problems.join(T('ws.keys.problemSeparator')) }) : '';
             return CM.keymap.of(list);
         }
 
@@ -3047,7 +3079,7 @@
         }
         function insertText(text, format) {
             var t = current();
-            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : 'This file is read-only, so nothing can be added to it.', true); return; }
+            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? T('ws.reason.switchToInsert') : T('ws.error.readOnlyNoAdd'), true); return; }
             if (format === 'plain') {
                 if (formatsThePage()) { return visual.api.insertPlain(text); }
                 var from = view.state.selection.main.from;
@@ -3065,12 +3097,12 @@
            kept. Either is added if the page has none. */
         async function stampModified() {
             var t = current();
-            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? 'Switch to an editable view to insert.' : 'This file is read-only, so its date can\'t be changed.', true); return; }
+            if (!t || t.readOnly || readsAsPreview()) { say(readsAsPreview() && t && !t.readOnly ? T('ws.reason.switchToInsert') : T('ws.error.readOnlyNoDate'), true); return; }
             if(formatsThePage()&&pageActive()){await visual.api.sync();if(destroyed||current()!==t)return;}
             var doc = view.state.doc.toString(), eol = /\r\n/.test(doc) ? '\r\n' : '\n', change, stamp;
             if (t.lang === 'markdown') {
                 var fm = /^---[ \t]*\r?\n([\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(doc);
-                if (!fm) { say('This page has no front matter (the lines between --- at its top), so there is no last-modified date to set.', true); return; }
+                if (!fm) { say(T('ws.error.noFrontMatter'), true); return; }
                 stamp = now();
                 var body = fm[1] || '', from = fm[0].indexOf('\n') + 1;
                 var line = /^lastmodified[ \t]*:.*$/im.exec(body);
@@ -3088,18 +3120,18 @@
                     change = { from: meta.index, to: meta.index + meta[0].length, insert: tag };
                 } else {
                     var head = /<\/head\s*>/i.exec(doc);
-                    if (!head) { say('This page has no <head>, so there is nowhere to put its last-modified date.', true); return; }
+                    if (!head) { say(T('ws.error.noHead'), true); return; }
                     var indent = /[ \t]*$/.exec(doc.slice(0, head.index))[0];
                     change = { from: head.index, insert: tag + eol + indent };
                 }
                 stamp += ' UTC';
             } else {
-                say('Update last-modified works in a Markdown or HTML page.', true);
+                say(T('ws.error.stampUnsupported'), true);
                 return;
             }
             view.dispatch({ changes: change, userEvent: 'input' });
             view.focus();
-            say('Last modified ' + stamp + '.');
+            say(T('ws.status.lastModified', { stamp: stamp }));
         }
 
         /* Preferences belong to their application and use the host config
@@ -3108,7 +3140,7 @@
             await loadScript(window.yavcUtil.versioned(beside('key-bindings.js')));
             if(destroyed)return;
             var baseline=JSON.stringify(settings.keys || {}), titles=new Map(commandTable().map(function (c) {return [c.id,c.label];}));
-            return window.yavcKeyBindings.open({title:isDocs?'Docs':'Editor',defaults:DEFAULT_KEYS,keys:settings.keys,keyLabel:keyLabel,validKey:validKey,signal:styleLifetime.signal,
+            return window.yavcKeyBindings.open({t:T,title:isDocs?'Docs':'Editor',defaults:DEFAULT_KEYS,keys:settings.keys,keyLabel:keyLabel,validKey:validKey,signal:styleLifetime.signal,
                 commands:Object.keys(COMMANDS).sort().map(function (id) {return {id:id,label:typeof titles.get(id)==='string'?titles.get(id):id};}),
                 current:function(){return !destroyed&&JSON.stringify(settings.keys || {})===baseline;},
                 save:function(keys){if(readMode)return Promise.resolve();return loadConfig().then(function (c) {return c.set(app,{keys:keys});});}});
@@ -3131,33 +3163,33 @@
         function commandTable() {
             var ready = !!(CM && view), tab = current(), editable = !!(tab && !tab.readOnly);
             var noViewEdit = function () { return !ready || !editable || readsAsPreview(); };
-            var formatReason = function () { return readsAsPreview() && editable ? 'Switch to an editable view to format.' : undefined; };
-            var insertReason = function () { return readsAsPreview() && editable ? 'Switch to an editable view to insert.' : undefined; };
+            var formatReason = function () { return readsAsPreview() && editable ? T('ws.reason.switchToFormat') : undefined; };
+            var insertReason = function () { return readsAsPreview() && editable ? T('ws.reason.switchToInsert') : undefined; };
             function key(name, builtIn) { return function () { return (ready && shortcutFor(name)) || (builtIn ? keyLabel(builtIn) : undefined); }; }
             function cmd(id, label, glyph, run, more) {
                 return Object.assign({ id: id, label: label, glyph: glyph || undefined, shortcut: key(id, more && more.builtIn),
                     disabled: function () { return !ready; }, run: run }, more || {});
             }
             var table = [
-                cmd('suggestion-next','Next Host Suggestion','arrow-down',function(){return hostSuggestions.navigate(1);},{hidden:function(){return !hostSuggestions;},disabled:function(){return !hostSuggestions||!hostSuggestions.available();}}),
-                cmd('suggestion-previous','Previous Host Suggestion','arrow-up',function(){return hostSuggestions.navigate(-1);},{hidden:function(){return !hostSuggestions;},disabled:function(){return !hostSuggestions||!hostSuggestions.available();}}),
-                cmd('review-changes','Review Changes…','comments',async function(){return (await reviewTools()).browse();},{hidden:function(){return !tab||tab.lang!=='markdown';}}),
-                cmd('review-addition','Suggest Insertion…','plus',async function(){return (await reviewTools()).propose('addition');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
-                cmd('review-deletion','Suggest Deletion','minus',async function(){return (await reviewTools()).propose('deletion');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
-                cmd('review-replacement','Suggest Replacement…','pencil',async function(){return (await reviewTools()).propose('replacement');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
-                cmd('review-comment','Add Comment…','comments',async function(){return (await reviewTools()).propose('comment');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
-                cmd('review-highlight','Highlight for Review','quote',async function(){return (await reviewTools()).propose('highlight');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
-                cmd('review-accept-all','Accept All Changes…','tick',async function(){return (await reviewTools()).all('accept');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !ready||!tab||tab.readOnly;}}),
-                cmd('review-reject-all','Reject All Changes…','close',async function(){return (await reviewTools()).all('reject');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !ready||!tab||tab.readOnly;}}),
-                cmd('toggle-files', 'Files', 'folder', toggleExplorer, { hidden:function () {return !explorer;}, checked: function () { return !el.explorer.hidden; } }),
-                cmd('toggle-outline', 'Outline', 'list', toggleOutline, { checked: function () { return outlineVisible; }, shortcut: key('toggle-outline', 'Mod-Alt-o') }),
-                cmd('hide-navigation', 'Hide Side Panes', 'panel', hideNavigation, { hidden: function () { return el.explorer.hidden && !outlineVisible; } }),
-                cmd('section-up', 'Move Section Up', 'arrow-up', function () { return moveOutline('up'); }, { shortcut: key('section-up', 'Alt-Shift-ArrowUp'), disabled: function () { var entry = outlineEntries[outlineTarget]; return !editable || !entry || entry.previous < 0; } }),
-                cmd('section-down', 'Move Section Down', 'arrow-down', function () { return moveOutline('down'); }, { shortcut: key('section-down', 'Alt-Shift-ArrowDown'), disabled: function () { var entry = outlineEntries[outlineTarget]; return !editable || !entry || entry.next < 0; } }),
-                cmd('new', 'New', 'file', function () { return liveActions['new@1']({}); }),
-                cmd('new-template','New from Template…','document',newFromTemplate,{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
-                cmd('new-markdown','New Markdown','document',async function () {untitled++;await importedDocument('untitled-'+untitled+'.md','');},{hidden:function () {return !isDocs;}}),
-                cmd('open', 'Open…', 'folder', async function (input) {
+                cmd('suggestion-next',T('ws.cmd.suggestionNext'),'arrow-down',function(){return hostSuggestions.navigate(1);},{hidden:function(){return !hostSuggestions;},disabled:function(){return !hostSuggestions||!hostSuggestions.available();}}),
+                cmd('suggestion-previous',T('ws.cmd.suggestionPrevious'),'arrow-up',function(){return hostSuggestions.navigate(-1);},{hidden:function(){return !hostSuggestions;},disabled:function(){return !hostSuggestions||!hostSuggestions.available();}}),
+                cmd('review-changes',T('ws.cmd.reviewChanges'),'comments',async function(){return (await reviewTools()).browse();},{hidden:function(){return !tab||tab.lang!=='markdown';}}),
+                cmd('review-addition',T('ws.cmd.reviewAddition'),'plus',async function(){return (await reviewTools()).propose('addition');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
+                cmd('review-deletion',T('ws.cmd.reviewDeletion'),'minus',async function(){return (await reviewTools()).propose('deletion');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
+                cmd('review-replacement',T('ws.cmd.reviewReplacement'),'pencil',async function(){return (await reviewTools()).propose('replacement');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
+                cmd('review-comment',T('ws.cmd.reviewComment'),'comments',async function(){return (await reviewTools()).propose('comment');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
+                cmd('review-highlight',T('ws.cmd.reviewHighlight'),'quote',async function(){return (await reviewTools()).propose('highlight');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !reviewProposable();}}),
+                cmd('review-accept-all',T('ws.cmd.reviewAcceptAll'),'tick',async function(){return (await reviewTools()).all('accept');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !ready||!tab||tab.readOnly;}}),
+                cmd('review-reject-all',T('ws.cmd.reviewRejectAll'),'close',async function(){return (await reviewTools()).all('reject');},{hidden:function(){return !tab||tab.lang!=='markdown';},disabled:function(){return !ready||!tab||tab.readOnly;}}),
+                cmd('toggle-files', T('ws.cmd.files'), 'folder', toggleExplorer, { hidden:function () {return !explorer;}, checked: function () { return !el.explorer.hidden; } }),
+                cmd('toggle-outline', T('ws.cmd.outline'), 'list', toggleOutline, { checked: function () { return outlineVisible; }, shortcut: key('toggle-outline', 'Mod-Alt-o') }),
+                cmd('hide-navigation', T('ws.cmd.hideNavigation'), 'panel', hideNavigation, { hidden: function () { return el.explorer.hidden && !outlineVisible; } }),
+                cmd('section-up', T('ws.cmd.sectionUp'), 'arrow-up', function () { return moveOutline('up'); }, { shortcut: key('section-up', 'Alt-Shift-ArrowUp'), disabled: function () { var entry = outlineEntries[outlineTarget]; return !editable || !entry || entry.previous < 0; } }),
+                cmd('section-down', T('ws.cmd.sectionDown'), 'arrow-down', function () { return moveOutline('down'); }, { shortcut: key('section-down', 'Alt-Shift-ArrowDown'), disabled: function () { var entry = outlineEntries[outlineTarget]; return !editable || !entry || entry.next < 0; } }),
+                cmd('new', T('ws.cmd.new'), 'file', function () { return liveActions['new@1']({}); }),
+                cmd('new-template',T('ws.cmd.newTemplate'),'document',newFromTemplate,{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
+                cmd('new-markdown',T('ws.cmd.newMarkdown'),'document',async function () {untitled++;await importedDocument('untitled-'+untitled+'.md','');},{hidden:function () {return !isDocs;}}),
+                cmd('open', T('ws.cmd.open'), 'folder', async function (input) {
                     if(!input || typeof input.resource!=='string')return openDialog();
                     if(input.view && !MARKDOWN_VIEWS.some(function (v) {return v[0]===input.view;}))throw new Error('This view is unavailable here.');
                     if (!tabs.some(function (t) {return t.path===input.resource;})) { var routed=await routeDocument('open-file',{path:input.resource,view:input.view || input.initialView});if(routed)return true; }
@@ -3168,36 +3200,36 @@
                     var mode=input.view || (!existed && initialMode(current(),input.initialView));
                     if(mode && supportsView(current(),mode)){current().view=mode;await setView(mode);}return true;
                 }),
-                cmd('save', 'Save', 'yavc-save', function () { return saveCommand(); }, { label: function () { var s = ready && hostCommands.standIn(); return s ? s.label : 'Save'; }, glyph: function () { var s = ready && hostCommands.standIn(); return s && s.glyph || 'yavc-save'; },
+                cmd('save', T('ws.cmd.save'), 'yavc-save', function () { return saveCommand(); }, { label: function () { var s = ready && hostCommands.standIn(); return s ? s.label : T('ws.cmd.save'); }, glyph: function () { var s = ready && hostCommands.standIn(); return s && s.glyph || 'yavc-save'; },
                     disabled: function () { var s = ready && hostCommands.standIn(); if (s) return s.disabled; var t = current(); return !ready || !t || t.readOnly || !resources || !t.path && !resources.canSaveAs() || t.fresh && !resources.canCreate() || !!(t.path && !t.resource && !t.fresh); },
-                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : 'This host cannot save this draft safely, or its recovered revision no longer matches.' + (fileCommandsOff ? '' : ' Use a supported Save As or download the source.'); } }),
-                cmd('save-as', 'Save As…', 'yavc-save-as', function () { return saveAs(); }, { label: function () { var t = current(); return t && t.readOnly ? 'Save a Copy…' : 'Save As…'; }, disabled: function () { return !ready || !current() || !!(resources && !resources.canSaveAs()); } }),
-                cmd('save-encoded-copy','Save Encoded Copy…','yavc-save-as',encodedCopy,{disabled:function(){return !ready||!current()||!resources||!resources.canSaveAs();}}),
-                cmd('import-docx','Import Word…','upload',function(){return importWord().catch(function(err){if(!destroyed&&!(err&&err.name==='AbortError'))say('The Word document could not be imported: '+((err&&err.message)||err),true);return false;});},{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
-                cmd('close-document', 'Close Document', null, function () { COMMANDS['close-document'](); }, { disabled: function () { return !ready || !current(); } }),
+                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : T('ws.reason.cannotSaveDraft', { keep: fileCommandsOff ? 'no' : 'yes' }); } }),
+                cmd('save-as', T('ws.cmd.saveAs'), 'yavc-save-as', function () { return saveAs(); }, { label: function () { var t = current(); return t && t.readOnly ? T('ws.cmd.saveCopy') : T('ws.cmd.saveAs'); }, disabled: function () { return !ready || !current() || !!(resources && !resources.canSaveAs()); } }),
+                cmd('save-encoded-copy',T('ws.cmd.saveEncodedCopy'),'yavc-save-as',encodedCopy,{disabled:function(){return !ready||!current()||!resources||!resources.canSaveAs();}}),
+                cmd('import-docx',T('ws.cmd.importWord'),'upload',function(){return importWord().catch(function(err){if(!destroyed&&!(err&&err.name==='AbortError'))say(T('ws.error.wordImportFailed',{message:(err&&err.message)||err}),true);return false;});},{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
+                cmd('close-document', T('ws.cmd.closeDocument'), null, function () { COMMANDS['close-document'](); }, { disabled: function () { return !ready || !current(); } }),
                 /* glyphOnly: a glyph every reader knows shows alone on the
                    menu bar's ribbon (PUDL 0.79.0), its words its tooltip. */
-                cmd('export-docx', 'Download as Word', 'download', function () { return downloadDocument('docx'); }, { hidden:function () {return !isDocs;}, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }),
-                cmd('export-pdf', 'Download as PDF', 'download', function () { return downloadDocument('pdf'); }, { hidden:function () {return !isDocs;}, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }),
-                cmd('undo', 'Undo', 'yavc-undo', function () { return editing().history('undo'); }, { builtIn: 'Mod-z', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('undo'); } }),
-                cmd('redo', 'Redo', 'yavc-redo', function () { return editing().history('redo'); }, { builtIn: 'Mod-y', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('redo'); } }),
-                cmd('find', readMode ? 'Find…' : 'Find and Replace…', 'search', openFind, { builtIn: 'Mod-f', label: function () { return readMode || readsAsPreview() ? 'Find…' : 'Find and Replace…'; } }),
-                cmd('json-format', 'Format Source', 'code', function () { if (lsp) { lsp.format(view); } }, { shortcut: 'Shift+Alt+F', hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !editable || !lsp; } }),
-                cmd('language-restart', 'Restart Language Assistance', 'reload', function () { if (lsp) { lsp.restart(); view.dispatch({ effects: lspComp.reconfigure(languageAssistance(current())) }); } }, { hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !ready || !lsp; } }),
-                cmd('go-to-line', 'Go to Line…', null, goToLine, { builtIn: 'Mod-Alt-g' }),
-                cmd('toggle-wrap', 'Wrap Lines', 'yavc-wrap', function () { setWrap(!wrapOn, true); }, { checked: function () { return wrapOn&&!longLinesActive(); },disabled:function(){return !ready||longLinesActive();},reason:'Line wrapping is unavailable while a line exceeds 65,536 characters.' }),
-                cmd('insert-timestamp', 'Insert Date and Time', null, COMMANDS['insert-timestamp'], { disabled: noViewEdit, reason: insertReason }),
-                cmd('insert-date', 'Insert Date', null, COMMANDS['insert-date'], { disabled: noViewEdit, reason: insertReason }),
-                cmd('stamp-modified', 'Update Last-Modified', null, stampModified, { disabled: noViewEdit, reason: insertReason }),
-                cmd('key-bindings', 'Key Bindings…', null, editKeys),
-                cmd('insert', 'Other', 'more', null, { items: insertItems, hidden: function () { return !formatOffered; }, disabled: noViewEdit, reason: insertReason, shortcut: undefined }),
-                cmd('source', 'Edit the Source', 'code', openSource, { hidden: function () { return !sourceOffered; } }),
-                cmd('open-other',isDocs?'Open in Editor':'Open in Docs',isDocs?'code':'document',openInOther,{hidden:function () {return !H.fileResolution || !H.fileResolution.open || !tab || !/\.(md|markdown)$/i.test(tab.name) || /\.slides\.md$/i.test(tab.name);}}),
-                cmd('preview', 'Preview', 'new-window', preview, { hidden: function () { return !siteUrl; } }),
+                cmd('export-docx', T('ws.cmd.exportDocx'), 'download', function () { return downloadDocument('docx'); }, { hidden:function () {return !isDocs;}, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }),
+                cmd('export-pdf', T('ws.cmd.exportPdf'), 'download', function () { return downloadDocument('pdf'); }, { hidden:function () {return !isDocs;}, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }),
+                cmd('undo', T('ws.cmd.undo'), 'yavc-undo', function () { return editing().history('undo'); }, { builtIn: 'Mod-z', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('undo'); } }),
+                cmd('redo', T('ws.cmd.redo'), 'yavc-redo', function () { return editing().history('redo'); }, { builtIn: 'Mod-y', glyphOnly: true, disabled: function () { return !editing() || !editing().canHistory('redo'); } }),
+                cmd('find', readMode ? T('ws.cmd.find') : T('ws.cmd.findReplace'), 'search', openFind, { builtIn: 'Mod-f', label: function () { return readMode || readsAsPreview() ? T('ws.cmd.find') : T('ws.cmd.findReplace'); } }),
+                cmd('json-format', T('ws.cmd.formatSource'), 'code', function () { if (lsp) { lsp.format(view); } }, { shortcut: 'Shift+Alt+F', hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !editable || !lsp; } }),
+                cmd('language-restart', T('ws.cmd.languageRestart'), 'reload', function () { if (lsp) { lsp.restart(); view.dispatch({ effects: lspComp.reconfigure(languageAssistance(current())) }); } }, { hidden: function () { return isDocs || !tab || ['json','css','html'].indexOf(tab.lang) < 0; }, disabled: function () { return !ready || !lsp; } }),
+                cmd('go-to-line', T('ws.cmd.goToLine'), null, goToLine, { builtIn: 'Mod-Alt-g' }),
+                cmd('toggle-wrap', T('ws.cmd.wrapLines'), 'yavc-wrap', function () { setWrap(!wrapOn, true); }, { checked: function () { return wrapOn&&!longLinesActive(); },disabled:function(){return !ready||longLinesActive();},reason:T('ws.reason.wrapUnavailable') }),
+                cmd('insert-timestamp', T('ws.cmd.insertTimestamp'), null, COMMANDS['insert-timestamp'], { disabled: noViewEdit, reason: insertReason }),
+                cmd('insert-date', T('ws.cmd.insertDate'), null, COMMANDS['insert-date'], { disabled: noViewEdit, reason: insertReason }),
+                cmd('stamp-modified', T('ws.cmd.stampModified'), null, stampModified, { disabled: noViewEdit, reason: insertReason }),
+                cmd('key-bindings', T('ws.cmd.keyBindings'), null, editKeys),
+                cmd('insert', T('ws.cmd.insertOther'), 'more', null, { items: insertItems, hidden: function () { return !formatOffered; }, disabled: noViewEdit, reason: insertReason, shortcut: undefined }),
+                cmd('source', T('ws.cmd.editSource'), 'code', openSource, { hidden: function () { return !sourceOffered; } }),
+                cmd('open-other',T('ws.cmd.openInOther',{app:isDocs?'Editor':'Docs'}),isDocs?'code':'document',openInOther,{hidden:function () {return !H.fileResolution || !H.fileResolution.open || !tab || !/\.(md|markdown)$/i.test(tab.name) || /\.slides\.md$/i.test(tab.name);}}),
+                cmd('preview', T('ws.cmd.preview'), 'new-window', preview, { hidden: function () { return !siteUrl; } }),
                 /* A deck (a file named .slides.md) presents in Slides, where
                    the site has it. */
-cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagram(diagramAtCursor()); }, { hidden: function () { var t = current(); return !t || t.lang !== 'markdown' || !canOpenDiagram(); }, disabled: function () { return !ready || !diagramAtCursor(); }, reason: 'Put the cursor on a diagram from a file first.' }),
-                cmd('present', 'Present the Deck', 'play', function () {
+cmd('edit-diagram', T('ws.cmd.editDiagram'), 'new-window', function () { return openDiagram(diagramAtCursor()); }, { hidden: function () { var t = current(); return !t || t.lang !== 'markdown' || !canOpenDiagram(); }, disabled: function () { return !ready || !diagramAtCursor(); }, reason: T('ws.reason.cursorOnDiagram') }),
+                cmd('present', T('ws.cmd.presentDeck'), 'play', function () {
                     var t = current();
                     if (t && t.path && window.pudlApplets.request) { window.pudlApplets.request('present', { path: t.path, present: '1' }, root); }
                 }, { hidden: function () { var t = current(); return !(t && t.path && /\.slides\.md$/i.test(t.path) && window.pudlApplets.can && window.pudlApplets.can('present')); } })
@@ -3214,7 +3246,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                hidden where there is nothing to format, so its key does
                nothing there either. */
             var unformatted = function () { return !formatOffered; }, noEdit = function () { return !ready || !editable; };
-            table.push({ id: 'style', label: 'Paragraph Style', hidden: unformatted, disabled: noViewEdit, reason: formatReason,
+            table.push({ id: 'style', label: T('ws.cmd.paragraphStyle'), hidden: unformatted, disabled: noViewEdit, reason: formatReason,
                 current: function () { var s = blockStyle(), f = STYLES.find(function (x) { return x[0] === s; }); return f ? f[1] : null; },
                 items: STYLES.map(function (s) {
                     return { id: s[0], label: s[1], shortcut: keyLabel(s[2]), choice: 'ed-style', value: s[0],
@@ -3224,9 +3256,9 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             if (isDocs) {
                 function directionState() { return formatsThePage() && visual.api && visual.api.directionState ? visual.api.directionState() : null; }
                 function noDirection() { return noEdit() || !directionState(); }
-                var directions = [['auto', 'Automatic'], ['ltr', 'Left to Right'], ['rtl', 'Right to Left']];
-                table.push({ id: 'paragraph-direction', label: 'Paragraph Direction', hidden: unformatted, disabled: noDirection,
-                    reason: 'Place the caret in a paragraph or select paragraphs in the page view.',
+                var directions = [['auto', T('ws.direction.auto')], ['ltr', T('ws.direction.ltr')], ['rtl', T('ws.direction.rtl')]];
+                table.push({ id: 'paragraph-direction', label: T('ws.cmd.paragraphDirection'), hidden: unformatted, disabled: noDirection,
+                    reason: T('ws.reason.paragraphDirection'),
                     items: directions.map(function (choice) { return { id: 'paragraph-direction-' + choice[0], label: choice[1], choice: 'paragraph-direction', value: choice[0],
                         checked: function () { var state = directionState(); return !!state && state.value === choice[0]; }, disabled: noDirection,
                         run: function () { if (!noDirection()) return visual.api.run('paragraph-direction', choice[0]); } }; }) });
@@ -3237,51 +3269,51 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             } else {
                 /* The host draws menus before the lazy kit has loaded. Keep
                    their command ids present until their implementations arrive. */
-                table.push(cmd('table', 'Table', 'table', null, { disabled: true }));
-                table.push(cmd('box', 'Box', 'square', null, { disabled: true }));
+                table.push(cmd('table', T('ws.cmd.table'), 'table', null, { disabled: true }));
+                table.push(cmd('box', T('ws.cmd.box'), 'square', null, { disabled: true }));
             }
-            if (!FORMATS.length) table.push(cmd('link', 'Link…', 'link', null, { disabled: true }));
+            if (!FORMATS.length) table.push(cmd('link', T('ws.cmd.link'), 'link', null, { disabled: true }));
             /* The document's front matter as a form (DESIGN.md, decision 17). */
-            table.push(cmd('properties', 'Properties…', 'tag', editProperties, {
+            table.push(cmd('properties', T('ws.cmd.properties'), 'tag', editProperties, {
                 hidden: function () { var t = current(); return !isDocs || !(t && t.lang === 'markdown'); },
                 disabled: function () { var t = current(); return !ready || !t || !!t.readOnly; } }));
             var noPageLayout=function () {return !isDocs || unformatted() || viewMode!=='document';};
-            table.push(cmd('document-layout','Switch to Document View','document',function () {current().view='document';return setView('document');},{hidden:function () {return !isDocs || unformatted() || viewMode==='document';}}));
-            table.push(cmd('page-setup', 'Page Setup…', 'file', editPageSetup, { hidden: noPageLayout, disabled: noEdit }));
-            table.push(cmd('header-footer', 'Header and Footer…', 'file', function () { return editDocumentOptions('furniture'); }, { hidden: noPageLayout, disabled: noEdit }));
-            table.push(cmd('typography', 'Typography…', 'paragraph', function () { return editDocumentOptions('typography'); }, { hidden: unformatted, disabled: noEdit }));
-            table.push(cmd('document-theme','Document Theme…','theme',function(){return editDocumentOptions('theme');},{hidden:unformatted,disabled:noEdit}));
-            table.push(cmd('document-zoom', 'Document Zoom', 'search', null, { hidden: function () { return viewMode !== 'document'; }, items: [
-                cmd('document-fit-width', 'Fit Width', null, function () { setDocumentZoom('width'); }),
-                cmd('document-fit-page', 'Fit Page', null, function () { setDocumentZoom('page'); }),
-                cmd('document-zoom-custom', 'Zoom…', null, async function () { var value = await window.yavcMdEditor.askText('Document Zoom', 'Percent', /^\d/.test(documentZoom) ? documentZoom : '100', { validate: function (text) { return !Number.isFinite(Number(text)) || Number(text) < 25 || Number(text) > 400 ? 'Enter 25 to 400.' : null; } }); if (value != null) { setDocumentZoom(value); } }),
-                cmd('document-zoom-reset', '100%', null, function () { setDocumentZoom('100'); })
+            table.push(cmd('document-layout',T('ws.cmd.documentLayout'),'document',function () {current().view='document';return setView('document');},{hidden:function () {return !isDocs || unformatted() || viewMode==='document';}}));
+            table.push(cmd('page-setup', T('ws.cmd.pageSetup'), 'file', editPageSetup, { hidden: noPageLayout, disabled: noEdit }));
+            table.push(cmd('header-footer', T('ws.cmd.headerFooter'), 'file', function () { return editDocumentOptions('furniture'); }, { hidden: noPageLayout, disabled: noEdit }));
+            table.push(cmd('typography', T('ws.cmd.typography'), 'paragraph', function () { return editDocumentOptions('typography'); }, { hidden: unformatted, disabled: noEdit }));
+            table.push(cmd('document-theme',T('ws.cmd.documentTheme'),'theme',function(){return editDocumentOptions('theme');},{hidden:unformatted,disabled:noEdit}));
+            table.push(cmd('document-zoom', T('ws.cmd.documentZoom'), 'search', null, { hidden: function () { return viewMode !== 'document'; }, items: [
+                cmd('document-fit-width', T('ws.cmd.fitWidth'), null, function () { setDocumentZoom('width'); }),
+                cmd('document-fit-page', T('ws.cmd.fitPage'), null, function () { setDocumentZoom('page'); }),
+                cmd('document-zoom-custom', T('ws.cmd.zoomCustom'), null, async function () { var value = await window.yavcMdEditor.askText(T('ws.cmd.documentZoom'), T('ws.dialog.zoomPercent'), /^\d/.test(documentZoom) ? documentZoom : '100', { validate: function (text) { return !Number.isFinite(Number(text)) || Number(text) < 25 || Number(text) > 400 ? T('ws.error.zoomRange') : null; } }); if (value != null) { setDocumentZoom(value); } }),
+                cmd('document-zoom-reset', T('ws.cmd.zoomReset'), null, function () { setDocumentZoom('100'); })
             ] }));
-            table.push(cmd('print-document', 'Print…', 'yavc-print', printDocument, { hidden: unformatted, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }));
-            table.push(cmd('stylesheet', 'Document Stylesheet…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B', hidden: unformatted, disabled: noEdit }));
-            table.push(cmd('custom-shortcodes', 'Custom Shortcodes…', 'code', editDefinitions, { hidden: unformatted, disabled: noEdit }));
-            table.push(cmd('footnote','Footnote…','comments',insertFootnote,{hidden:unformatted,disabled:noViewEdit,reason:insertReason}));
-            table.push(cmd('shared-stylesheet', 'Edit Shared Stylesheet…', 'file', function () { return editStyles(true); }, { hidden: unformatted,
+            table.push(cmd('print-document', T('ws.cmd.print'), 'yavc-print', printDocument, { hidden: unformatted, disabled: function () { return !ready || !tab || tab.lang !== 'markdown'; } }));
+            table.push(cmd('stylesheet', T('ws.cmd.stylesheet'), 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B', hidden: unformatted, disabled: noEdit }));
+            table.push(cmd('custom-shortcodes', T('ws.cmd.customShortcodes'), 'code', editDefinitions, { hidden: unformatted, disabled: noEdit }));
+            table.push(cmd('footnote',T('ws.cmd.footnote'),'comments',insertFootnote,{hidden:unformatted,disabled:noViewEdit,reason:insertReason}));
+            table.push(cmd('shared-stylesheet', T('ws.cmd.sharedStylesheet'), 'file', function () { return editStyles(true); }, { hidden: unformatted,
                 disabled: function () { return noEdit() || !/^~\/.+\.css$/i.test(currentSharedStyle) || !(window.pudlHost && window.pudlHost.fs && window.pudlHost.fs.writeText); },
-                reason: 'Choose a home-folder CSS file in Document Stylesheet first. This host also needs a writable file service.' }));
-            table.push({ id: 'md-default', label: 'Open Markdown As', hidden: function () { return !viewsOffered || !SEVERAL_VIEWS; },
-                current: function () { var f = MARKDOWN_VIEWS.find(function (x) { return x[0] === markdownDefault(); }); return f ? f[1] : null; },
+                reason: T('ws.reason.sharedStylesheet') }));
+            table.push({ id: 'md-default', label: T('ws.cmd.openMarkdownAs'), hidden: function () { return !viewsOffered || !SEVERAL_VIEWS; },
+                current: function () { var f = MARKDOWN_VIEWS.find(function (x) { return x[0] === markdownDefault(); }); return f ? T(f[1]) : null; },
                 items: MARKDOWN_VIEWS.map(function (v) {
-                    return { id: 'md-default-' + v[0], label: v[1], choice: 'ed-md-default', value: v[0],
+                    return { id: 'md-default-' + v[0], label: T(v[1]), choice: 'ed-md-default', value: v[0],
                         checked: function () { return markdownDefault() === v[0]; }, run: function () { setMarkdownDefault(v[0]); } };
                 }) });
             MARKDOWN_VIEWS.forEach(function (v) {
-                table.push({ id: 'view-' + v[0], label: v[1], choice: 'ed-view', choiceLabel: 'View', value: v[0],
+                table.push({ id: 'view-' + v[0], label: T(v[1]), choice: 'ed-view', choiceLabel: T('ws.cmd.view'), value: v[0],
                     checked: function () { return viewMode === v[0]; },
                     hidden: function () { return !tab || !SEVERAL_VIEWS; },
                     disabled: function () { return !ready || !supportsView(tab, v[0]); },
                     /* A view the reader chooses is the tab's from then on. */
                     run: function () { var t = current(); if (t) { t.view = v[0]; } setView(v[0]); } });
             });
-            var edit = editing(), editRows = edit ? edit.commands() : [['cut', 'Cut', 'Mod-x'], ['copy', 'Copy', 'Mod-c'], ['paste', 'Paste', 'Mod-v'], ['select-all', 'Select All', 'Mod-a']].map(function (item) {
+            var edit = editing(), editRows = edit ? edit.commands() : [['cut', T('ws.cmd.cut'), 'Mod-x'], ['copy', T('ws.cmd.copy'), 'Mod-c'], ['paste', T('ws.cmd.paste'), 'Mod-v'], ['select-all', T('ws.cmd.selectAll'), 'Mod-a']].map(function (item) {
                 return cmd(item[0], item[1], item[0] === 'copy' ? 'copy' : null, null, { builtIn: item[2], bind: false, disabled: true });
             });
-            var all = table.concat(readMode ? [] : hostCommands.rows(ready), editRows, readMode ? [] : commonToolbar ? commonToolbar.commands() : [], SEVERAL_VIEWS ? [{ id: 'view-mode', label: 'View', glyph: 'panel', toolbarChoice: 'ed-view', toolbarPriority: 50, items: MARKDOWN_VIEWS.map(function (v) { return 'view-'+v[0]; }) }] : []).filter(function (c) { return !c || typeof c.id !== 'string' || commandExists(c.id); });
+            var all = table.concat(readMode ? [] : hostCommands.rows(ready), editRows, readMode ? [] : commonToolbar ? commonToolbar.commands() : [], SEVERAL_VIEWS ? [{ id: 'view-mode', label: T('ws.cmd.view'), glyph: 'panel', toolbarChoice: 'ed-view', toolbarPriority: 50, items: MARKDOWN_VIEWS.map(function (v) { return 'view-'+v[0]; }) }] : []).filter(function (c) { return !c || typeof c.id !== 'string' || commandExists(c.id); });
             /* Docs' own menus are commands with items, which PUDL draws as menu buttons and menus (docs/editing-settings-contract.md, "Where the menus are"). */
             if (ownMenus) {
                 var byId = {}; all.forEach(function (c) { if (c && typeof c.id === 'string') { byId[c.id] = c; } });
@@ -3299,12 +3331,14 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
            not returned from toolbars(). PUDL reads toolbars() once, as the
            shell returns, which is before this script has loaded, so a bar
            offered there was never drawn. */
-        var FALLBACK_TOOLBAR = [
-            { label: 'File', glyph: 'file', priority: 3, items: ['toggle-files', 'new', 'open', 'save', 'save-as'] },
-            { label: 'Edit', glyph: 'yavc-undo', priority: 2, items: ['undo', 'redo', 'find', 'toggle-wrap'] },
-            { label: 'Format', glyph: 'bold', priority: 1, items: ['style', 'bold', 'italic', 'underline', 'strike', 'code', 'link', 'color', 'bullets', 'numbers', 'insert', 'table', 'box'] },
-            { label: 'View', glyph: 'new-window', priority: 4, end: true, items: SEVERAL_VIEWS ? ['source', { choice: 'ed-view' }, 'preview'] : ['source', 'preview'] }
-        ];
+        function fallbackToolbarDefinition() {
+            return [
+                { label: T('ws.toolbar.file'), glyph: 'file', priority: 3, items: ['toggle-files', 'new', 'open', 'save', 'save-as'] },
+                { label: T('ws.toolbar.edit'), glyph: 'yavc-undo', priority: 2, items: ['undo', 'redo', 'find', 'toggle-wrap'] },
+                { label: T('ws.toolbar.format'), glyph: 'bold', priority: 1, items: ['style', 'bold', 'italic', 'underline', 'strike', 'code', 'link', 'color', 'bullets', 'numbers', 'insert', 'table', 'box'] },
+                { label: T('ws.toolbar.view'), glyph: 'new-window', priority: 4, end: true, items: SEVERAL_VIEWS ? ['source', { choice: 'ed-view' }, 'preview'] : ['source', 'preview'] }
+            ];
+        }
         function toolbars() { return []; }
         var fallbackBar = null, fallbackSignature = null;
         /* The bar holds a button for each command that is in the table now and a segmented choice where a command is in it, and is drawn
@@ -3328,7 +3362,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         function drawFallbackToolbar() {
             if (!fallbackBar || destroyed) { return; }
             var have = fallbackCommands();
-            var groups = FALLBACK_TOOLBAR.map(function (g) {
+            var groups = fallbackToolbarDefinition().map(function (g) {
                 return { g: g, items: g.items.filter(function (item) { return typeof item === 'string' ? have.known.has(item) : have.choices.has(item.choice); }) };
             }).filter(function (entry) { return entry.items.length; });
             var next = JSON.stringify(groups.map(function (entry) { return [entry.g.label, entry.items]; }));
@@ -3372,19 +3406,19 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         function menus() { return readMode ? { none: true } : ownMenus ? { titles: [], into: {} } : menuDefinition(); }
         function ownMenuTitles() {
             var def = menuDefinition(true), titles = def.titles.map(function (t) { return { id: t.id || 'docs', label: t.label, glyph: t.glyph, items: t.items }; });
-            if (def.into.view && def.into.view.length) { titles.push({ id: 'view', label: 'View', glyph: 'panel', items: def.into.view }); }
+            if (def.into.view && def.into.view.length) { titles.push({ id: 'view', label: T('ws.toolbar.view'), glyph: 'panel', items: def.into.view }); }
             return titles;
         }
         function menuDefinition(own) {
             var titles = [
                 { label: isDocs ? 'Docs' : 'Editor', glyph: isDocs ? 'document' : 'code', items: own ? ['key-bindings'] : H.identity(root, ['key-bindings']) },
-                { id: 'file', label: 'File', glyph: 'file', items: ['new', 'new-template', 'new-markdown', 'open', 'open-other', 'import-docx', 'save', 'save-as', 'save-encoded-copy', '-', 'export-docx', 'export-pdf', 'print-document', '-', 'properties', 'present', '-', 'close-document'] },
-                { id: 'edit', label: 'Edit', glyph: 'pencil', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'select-all', '-', 'find', 'go-to-line', 'section-up', 'section-down', '-', 'json-format', 'language-restart'] },
-                { id: 'insert', label: 'Insert', glyph: 'plus', items: ['link', 'insert', 'table', 'box', 'footnote', '-', 'insert-timestamp', 'insert-date', 'stamp-modified'] }
+                { id: 'file', label: T('ws.menu.file'), glyph: 'file', items: ['new', 'new-template', 'new-markdown', 'open', 'open-other', 'import-docx', 'save', 'save-as', 'save-encoded-copy', '-', 'export-docx', 'export-pdf', 'print-document', '-', 'properties', 'present', '-', 'close-document'] },
+                { id: 'edit', label: T('ws.menu.edit'), glyph: 'pencil', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'select-all', '-', 'find', 'go-to-line', 'section-up', 'section-down', '-', 'json-format', 'language-restart'] },
+                { id: 'insert', label: T('ws.menu.insert'), glyph: 'plus', items: ['link', 'insert', 'table', 'box', 'footnote', '-', 'insert-timestamp', 'insert-date', 'stamp-modified'] }
             ];
             /* Format, where there is formatting to do. */
-            if (formatOffered) { titles.push({ id: 'format', label: 'Format', glyph: 'paragraph', items: ['style', ...(isDocs ? ['paragraph-direction'] : []), '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
-            if(current()&&(current().lang==='markdown'||hostSuggestions))titles.push({id:'review',label:'Review',glyph:'comments',items:['suggestion-previous','suggestion-next','-','review-changes','-','review-addition','review-deletion','review-replacement','review-comment','review-highlight','-','review-accept-all','review-reject-all']});
+            if (formatOffered) { titles.push({ id: 'format', label: T('ws.menu.format'), glyph: 'paragraph', items: ['style', ...(isDocs ? ['paragraph-direction'] : []), '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
+            if(current()&&(current().lang==='markdown'||hostSuggestions))titles.push({id:'review',label:T('ws.menu.review'),glyph:'comments',items:['suggestion-previous','suggestion-next','-','review-changes','-','review-addition','review-deletion','review-replacement','review-comment','review-highlight','-','review-accept-all','review-reject-all']});
             /* The host's commands sit in File after the command each names,
                or after Save As. One for Review goes after the command it
                names, or at the end of that menu, which is there for it
@@ -3395,7 +3429,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var title = titles[1];
                 if (d.menu === 'review') {
                     title = titles.filter(function (t) { return t.id === 'review'; })[0];
-                    if (!title) { title = { id: 'review', label: 'Review', glyph: 'comments', items: [] }; titles.push(title); }
+                    if (!title) { title = { id: 'review', label: T('ws.menu.review'), glyph: 'comments', items: [] }; titles.push(title); }
                 }
                 var items = title.items, at = d.after ? items.indexOf(d.after) : -1;
                 if (at < 0) at = d.menu === 'review' ? items.length - 1 : items.indexOf('save-as');
@@ -3419,7 +3453,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                     readOnly:function(){return !current()||!!current().readOnly;},text:function(){return current()&&view?submittedText(current()):'';},rich:function(){return pageActive()?visual.api:null;},
                     prepare:async function(){if(pageActive())await visual.api.sync();},say:say,changed:commandsChanged,
                     focus:function(){if(pageActive())visual.api.focus();else if(view)view.focus();},
-                    edit:async function(value,unchanged){var answer=await window.yavcDialog.open({title:'Edit Suggested Replacement',body:'<div class="form-group"><label class="form-label" for="host-suggestion-edit-'+n+'">Replacement</label><textarea class="form-input" id="host-suggestion-edit-'+n+'" rows="6" maxlength="65536">'+esc(value)+'</textarea></div>',buttons:[{id:'cancel',label:'Cancel'},{id:'apply',label:'Apply',primary:true}],signal:styleLifetime.signal});return answer.value==='apply'&&unchanged()?answer.body.querySelector('textarea').value:null;},
+                    edit:async function(value,unchanged){var answer=await window.yavcDialog.open({title:T('ws.dialog.suggestionTitle'),body:'<div class="form-group"><label class="form-label" for="host-suggestion-edit-'+n+'">'+esc(T('ws.dialog.suggestionLabel'))+'</label><textarea class="form-input" id="host-suggestion-edit-'+n+'" rows="6" maxlength="65536">'+esc(value)+'</textarea></div>',buttons:[{id:'cancel',label:T('ws.button.cancel')},{id:'apply',label:T('ws.button.apply'),primary:true}],signal:styleLifetime.signal});return answer.value==='apply'&&unchanged()?answer.body.querySelector('textarea').value:null;},
                     navigate:async function(item){if(pageActive()&&visual.api.goToSuggestion(item.id)){/* In Split the text shows the suggestion too: its range is selected there and the mirror (decision 168) takes the page to it. */if(mirrorOn()){view.dispatch({selection:{anchor:item.from,head:item.to},effects:CM.EditorView.scrollIntoView(item.from,{y:'center'})});}return;}await setView('text');view.dispatch({selection:{anchor:item.from,head:item.to},scrollIntoView:true});view.focus();}});
             }
             await loadScript(resourceAsset('source-history.js'));sourceHistory=window.yavcSourceHistory.create(CM);await loadScript(resourceAsset('resources.js'));
@@ -3438,7 +3472,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var languageServices = await window.yavcMdEditor.languageServices();
                 if (destroyed) { return; }
                 lsp = languageServices.create(CM, function (message, detail) { say(message, detail && detail.persistent ? 'warn' : true); });
-            } catch (err) { if (!destroyed) { say('Language assistance could not load. Text editing remains available.', 'warn'); } }
+            } catch (err) { if (!destroyed) { say(T('ws.warn.languageAssistance'), 'warn'); } }
             if (destroyed) { return; }
             FB = res[2];
             /* Settings that can't be read leave the defaults in place. */
@@ -3508,7 +3542,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             if (startFile && startLine > 1) { await setView(viewMode); await restoreLine(startLine); }
             var initialParams=new URLSearchParams(opts.state || (opts.ownsUrl ? location.search : ''));
             var requestedView = initialParams.get('view') || (!startExisted && current() && initialMode(current(),initialParams.get('initial-view')));
-            if(requestedView){if(supportsView(current(),requestedView))await setView(requestedView);else say('This view is unavailable for this file. Choose a supported view from the toolbar.',true);}
+            if(requestedView){if(supportsView(current(),requestedView))await setView(requestedView);else say(T('ws.error.viewUnavailableToolbar'),true);}
             /* What came back is said once the view has settled, since
                showing a view clears the status line (standalone host
                review, 2026-11-11). A draft that can no longer be saved
@@ -3528,12 +3562,12 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 });
                 active = -1; await activate(tabs.indexOf(front)); renderTabs(); if (snap) snap.flush();
                 sayRestored();
-                if (split.error) { var frontWarning = tabWarning(current()); say('Some recovered documents remain together. ' + split.error + (frontWarning ? ' ' + frontWarning : ''), 'warn'); tabWarned = true; }
+                if (split.error) { var frontWarning = tabWarning(current()); say(T('ws.warn.recoveredTogether', { error: split.error, hasWarning: frontWarning ? 'yes' : 'no', warning: frontWarning }), 'warn'); tabWarned = true; }
             }
         }).catch(function (err) {
             if (destroyed) { return; }
             startupFailed=true;
-            root.innerHTML = '<p class="ed-failed">The editor could not start: ' + esc(err.message) + '.</p>';
+            root.innerHTML = '<p class="ed-failed">' + esc(T('ws.error.startFailed', { message: err.message })) + '</p>';
         });
 
 
@@ -3817,7 +3851,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         }
         if (isDocs) { root.addEventListener('yavc-docs-action', onActionRequest); }
         var detachLive = window.pudlApplets && window.pudlApplets.attach ? window.pudlApplets.attach('yavc.' + app, routed) : null;
-        var commonToolbar = window.pudlHost && window.pudlHost.commandToolbar ? window.pudlHost.commandToolbar.attach(root, { app: app, label: isDocs ? 'Docs' : 'Editor', table: commandTable,
+        var commonToolbar = window.pudlHost && window.pudlHost.commandToolbar ? window.pudlHost.commandToolbar.attach(root, { app: app, label: isDocs ? 'Docs' : 'Editor', table: commandTable, labels: function () { return i18n.section('common.'); },
             defaults: ['save', '-', 'undo', 'redo', '-', 'style', 'bold', 'italic', 'link', 'insert', '-', 'find'].concat(SEVERAL_VIEWS ? ['-', 'view-mode'] : []) }) : null;
         /* Without the host's toolbar service the workspace draws its own, once it has started. */
         var fallbackSlot = commonToolbar ? null : root.querySelector('[data-toolbar-slot]');
@@ -3825,7 +3859,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             fallbackBar = document.createElement('div');
             /* PUDL enhances every element with the class toolbar that the page adds, with observers that it cannot undo, so a read-only instance, which is disposed to change its note, draws its few commands in a bar of its own. */
             fallbackBar.className = (readMode ? 'ed-read-bar' : 'toolbar') + ' yavc-fallback-toolbar'; fallbackBar.setAttribute('role', 'toolbar');
-            fallbackBar.setAttribute('aria-label', (isDocs ? 'Docs' : 'Editor') + ' Toolbar');
+            fallbackBar.setAttribute('aria-label', T('ws.toolbar.label', { app: isDocs ? 'Docs' : 'Editor' }));
             if (!readMode) { fallbackBar.setAttribute('data-toolbar-fold', ''); /* Every command on it is in a menu, so the ribbon has them while it shows (PUDL 0.80.1). */ fallbackBar.setAttribute('data-toolbar-ribbon', 'hide'); }
             fallbackSlot.appendChild(fallbackBar);
             document.addEventListener('pudl:commands-change', drawFallbackToolbar);
@@ -3843,7 +3877,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             if (window.pudlCommands) { window.pudlCommands.changed(); }
         }
         if (ownMenus) {
-            ownBar = document.createElement('div'); ownBar.className = 'toolbar ed-own-menubar'; ownBar.setAttribute('role', 'toolbar'); ownBar.setAttribute('aria-label', 'Docs Menus');
+            ownBar = document.createElement('div'); ownBar.className = 'toolbar ed-own-menubar'; ownBar.setAttribute('role', 'toolbar'); ownBar.setAttribute('aria-label', T('ws.toolbar.ownMenus'));
             root.insertBefore(ownBar, root.firstChild);
             document.addEventListener('pudl:commands-change', drawOwnMenus); drawOwnMenus();
         }
@@ -3863,6 +3897,30 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             observer.observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] }); tooltipObservers.push(observer); move(bar);
         }
         tooltipsOn(ownBar); tooltipsOn(fallbackBar);
+
+        /* A change of language (or a catalog that arrived late) sets again every word that was drawn once: the skeleton, the status line, the tab names, the text's label, the toolbar's groups, and the commands, whose labels are read from the table when the host asks. */
+        /* The shared dialogs (askSave, confirm, askText) take their words from the applet. */
+        function commonWords() { if (window.yavcDialog && window.yavcDialog.labels) { window.yavcDialog.labels(i18n.section('common.')); } }
+        commonWords();
+        function onLanguage() {
+            if (destroyed) { return; }
+            commonWords();
+            staticWords(); refreshWords();
+            if (fallbackBar) { fallbackBar.setAttribute('aria-label', T('ws.toolbar.label', { app: isDocs ? 'Docs' : 'Editor' })); fallbackSignature = null; drawFallbackToolbar(); }
+            if (ownBar) { ownBar.setAttribute('aria-label', T('ws.toolbar.ownMenus')); }
+            if (nameComp && view) {
+                tabs.forEach(function (t) {
+                    var effects = [nameComp.reconfigure(textAttributes(t))];
+                    if (current() === t) { view.dispatch({ effects: effects }); } else { t.state = t.state.update({ effects: effects }).state; }
+                });
+            }
+            if (pagedView(viewMode)) { if (visual.api && visual.api.active()) { visual.api.repaginate(); } if (previewPages) { previewPages.refresh(); } }
+            renderTabs(); showPos(); refreshGoLine();
+            if (current() && tabWarned) { tabWarning(current()); }
+            commandsChanged();
+        }
+        var unfollowLanguage = i18n.subscribe(onLanguage);
+        if (!opts.translator) { i18n.ready.then(onLanguage); }
 
         return {
             state: function () { return stateString() || null; },
@@ -3901,6 +3959,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 if (explorer) { explorer.destroy(); }
                 finalSync.catch(function (err) { say(err.message, true); }).finally(function () { keepSession(); if (snap) { snap.flush(); snap.leave(); } if (visual.api) { visual.api.destroy(); } if (view) { view.destroy(); } });
                 if (lsp) { lsp.dispose(); }
+                unfollowLanguage(); i18n.dispose();
                 /* A read-only instance is disposed to change its note, so what it drew goes with it. */
                 if (readMode) { root.replaceChildren(); root.classList.remove('pc-editor', 'pc-docs-read'); }
             },
@@ -3908,5 +3967,5 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         };
     }
 
-    window.yavcTextWorkspace = Object.freeze({version: 1, init: init});
+    window.yavcTextWorkspace = Object.freeze({version: 1, init: init, prepare: prepare});
 })();

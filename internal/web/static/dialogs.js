@@ -140,6 +140,26 @@
         if (!same) { return path; }
         return new Array(from.length - same + 1).join('../') + to.slice(same).join('/');
     }
+    /* The words of these dialogs are English here. An applet gives its own, in the window's language, with yavcDialog.labels({'common.cancel': ...})
+       when it starts and whenever the language changes, or per call as opts.labels. */
+    var ENGLISH = {
+    "common.cancel": "Cancel",
+    "common.ok": "OK",
+    "common.save": "Save",
+    "common.saveAll": "Save All",
+    "common.dontSave": "Don't Save",
+    "common.saveManyTitle": "Save changes before closing?",
+    "common.saveTitle": "Save changes to {name}?",
+    "common.saveManyBody": "Some documents have changes that are not saved. They will be lost if you don't save them.",
+    "common.saveBody": "Your changes will be lost if you don't save them.",
+    "common.browseUnavailable": "This host does not offer file browsing. Enter the path directly.",
+    "common.documentChanged": "The document changed. Close and reopen this form."
+}, given = {};
+    function word(key, opts, vars) {
+        var from = opts && opts.labels, text = from && typeof from[key] === 'string' && from[key] ? from[key] : typeof given[key] === 'string' && given[key] ? given[key] : ENGLISH[key];
+        return text.replace(/\{(\w+)\}/g, function (all, name) { return vars && vars[name] !== undefined ? String(vars[name]) : all; });
+    }
+    function setLabels(map) { given = map && typeof map === 'object' ? Object.assign({}, map) : {}; }
     function wirePaths(api, opts) {
         opts = opts || {};
         var hostFields=window.pudlHost && window.pudlHost.fileFields;
@@ -148,11 +168,11 @@
         if (opts.signal) { if (opts.signal.aborted) abort(); else opts.signal.addEventListener('abort', abort, {once:true}); }
         api.dialog.addEventListener('close', function () { abort(); if (opts.signal) opts.signal.removeEventListener('abort',abort); }, {once:true});
         api.body.querySelectorAll('[data-browse-for]').forEach(function (button) {
-            if (!capability) { button.disabled = true; button.title = 'This host does not offer file browsing. Enter the path directly.'; return; }
+            if (!capability) { button.disabled = true; button.title = word('common.browseUnavailable', opts); return; }
             button.addEventListener('click', async function () {
                 var input = api.body.querySelector('#' + CSS.escape(button.getAttribute('data-browse-for')));
                 function current() { return api.dialog.open && !controller.signal.aborted && (!opts.current || opts.current()); }
-                function stale() { if (api.dialog.open && !controller.signal.aborted) window.yavcUtil.notice(api.body, 'The document changed. Close and reopen this form.', true); }
+                function stale() { if (api.dialog.open && !controller.signal.aborted) window.yavcUtil.notice(api.body, word('common.documentChanged', opts), true); }
                 if (!input) return;
                 if (!current()) { stale(); return; }
                 var cancelled=false, moved=false;
@@ -186,7 +206,7 @@
             '<p class="form-error" id="' + id + '-error" data-role="error" role="alert" hidden></p></div>');
         return open({
             title: title, body: body, className: opts.className, signal: opts.signal,
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: opts.okLabel || 'OK', primary: true }],
+            buttons: [{ id: 'cancel', label: word('common.cancel', opts) }, { id: 'ok', label: opts.okLabel || word('common.ok', opts), primary: true }],
             onOpen: function (api) {
                 var input = api.body.querySelector('#'+id);
                 input.setAttribute('aria-describedby', [opts.help ? id + '-help' : '',id + '-error'].filter(Boolean).join(' '));
@@ -213,7 +233,7 @@
         opts = opts || {};
         return open({
             title: title, body: text ? '<p>' + esc(text) + '</p>' : '', warn: !!opts.danger,signal:opts.signal,
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: opts.okLabel || 'OK', primary: !opts.danger, danger: !!opts.danger }]
+            buttons: [{ id: 'cancel', label: word('common.cancel', opts) }, { id: 'ok', label: opts.okLabel || word('common.ok', opts), primary: !opts.danger, danger: !!opts.danger }]
         }).then(function (r) { return r.value === 'ok'; });
     }
 
@@ -222,9 +242,9 @@
     function askSave(name, opts) {
         opts = opts || {};
         return open({
-            title: opts.many ? 'Save changes before closing?' : 'Save changes to ' + name + '?',
-            body: '<p>' + esc(opts.many ? 'Some documents have changes that are not saved. They will be lost if you don\'t save them.' : 'Your changes will be lost if you don\'t save them.') + '</p>',
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'discard', label: 'Don\'t Save', danger: true, submit: false }, { id: 'save', label: opts.many ? 'Save All' : 'Save', primary: true }],
+            title: opts.many ? word('common.saveManyTitle', opts) : word('common.saveTitle', opts, { name: name }),
+            body: '<p>' + esc(opts.many ? word('common.saveManyBody', opts) : word('common.saveBody', opts)) + '</p>',
+            buttons: [{ id: 'cancel', label: word('common.cancel', opts) }, { id: 'discard', label: word('common.dontSave', opts), danger: true, submit: false }, { id: 'save', label: opts.many ? word('common.saveAll', opts) : word('common.save', opts), primary: true }],
             signal: opts.signal
         }).then(function (r) { return r.value === 'save' || r.value === 'discard' ? r.value : null; });
     }
@@ -245,5 +265,5 @@
         }).then(function (r) { return r.value === 'replace' || r.value === 'keep' ? r.value : null; });
     }
 
-    window.yavcDialog = Object.freeze({ open: open, askText: askText, askChoice: askChoice, confirm: confirm, askSave: askSave, askReplace: askReplace, pathField:pathField, wirePaths:wirePaths,referenceFrom:referenceFrom });
+    window.yavcDialog = Object.freeze({ labels: setLabels, open: open, askText: askText, askChoice: askChoice, confirm: confirm, askSave: askSave, askReplace: askReplace, pathField:pathField, wirePaths:wirePaths,referenceFrom:referenceFrom });
 })();

@@ -24,15 +24,55 @@
         return { version: 1, visible: typeof v.visible === 'boolean' ? v.visible : true,
             inRibbon: typeof v.inRibbon === 'boolean' ? v.inRibbon : true, items: items(v.items, defaults) };
     }
+    /* The words a toolbar shows are English here and come from the applet when it passes options.labels (an object, or a function that returns one,
+       of 'common.toolbar.*' and 'common.cancel' messages), so each applet's own catalog gives them in the window's language. */
+    var ENGLISH = {
+    "common.cancel": "Cancel",
+    "common.toolbar.apply": "Apply",
+    "common.toolbar.commonCommands": "{app} Common Commands",
+    "common.toolbar.settings": "Toolbar Settings",
+    "common.toolbar.noSave": "This host does not save toolbar settings.",
+    "common.toolbar.loading": "Toolbar settings are loading.",
+    "common.toolbar.saving": "Toolbar settings are saving.",
+    "common.toolbar.notSaved": "Toolbar settings were not saved: {message}",
+    "common.toolbar.loadFailed": "Toolbar settings could not load: {message}",
+    "common.toolbar.customizeTitle": "Customize {app} Toolbar",
+    "common.toolbar.search": "Search Available Commands",
+    "common.toolbar.available": "Available Commands",
+    "common.toolbar.selected": "Toolbar Commands",
+    "common.toolbar.transfer": "Transfer Commands",
+    "common.toolbar.addAria": "Add to Toolbar",
+    "common.toolbar.addTitle": "Add the selected available command to the toolbar",
+    "common.toolbar.removeAria": "Remove from Toolbar",
+    "common.toolbar.removeTitle": "Remove the selected toolbar command",
+    "common.toolbar.order": "Toolbar Order",
+    "common.toolbar.moveUp": "Move Up",
+    "common.toolbar.moveDown": "Move Down",
+    "common.toolbar.addSeparator": "Add Separator",
+    "common.toolbar.show": "Show the Toolbar",
+    "common.toolbar.keepWithRibbon": "Keep Visible with the Ribbon",
+    "common.toolbar.restore": "Restore Defaults",
+    "common.toolbar.separator": "Separator",
+    "common.toolbar.unavailable": "{id} (unavailable)",
+    "common.toolbar.noAvailable": "No available commands",
+    "common.toolbar.empty": "Toolbar is empty",
+    "common.toolbar.customize": "Customize Toolbar\u2026"
+};
+    function wordsFor(options) {
+        return function (key, vars) {
+            var given = typeof options.labels === 'function' ? options.labels() : options.labels, text = given && typeof given[key] === 'string' && given[key] ? given[key] : ENGLISH[key];
+            return text.replace(/\{(\w+)\}/g, function (all, name) { return vars && vars[name] !== undefined ? String(vars[name]) : all; });
+        };
+    }
     function attach(root, options) {
         if (!/^[a-z][a-z0-9-]{0,63}$/.test(options.app)) { throw new Error('A toolbar needs a plain app key.'); }
         var slot = root.querySelector('[data-toolbar-slot]');
         if (!slot) { throw new Error('A command toolbar needs a toolbar slot.'); }
-        var U = global.yavcUtil, config = options.config, prefs = normalize(null, options.defaults), signature = null, prefix = 'yavc-toolbar-' + (++serial) + '-';
+        var W = wordsFor(options), U = global.yavcUtil, config = options.config, prefs = normalize(null, options.defaults), signature = null, prefix = 'yavc-toolbar-' + (++serial) + '-';
         var destroyed = false, loading = true, saving = false, off = null, dialog = null, opening = null, focusFrame = 0;
         var bar = document.createElement('div');
         bar.className = 'toolbar yavc-command-toolbar'; bar.setAttribute('role', 'toolbar');
-        bar.setAttribute('aria-label', options.label + ' Common Commands'); bar.setAttribute('data-toolbar-fold', '');
+        bar.setAttribute('aria-label', W('common.toolbar.commonCommands', { app: options.label })); bar.setAttribute('data-toolbar-fold', '');
         slot.appendChild(bar);
         function changed() { if (global.pudlCommands) { global.pudlCommands.changed(); } }
         function field(command, name) { var v = command[name]; return typeof v === 'function' && name !== 'run' ? v.call(command) : v; }
@@ -59,7 +99,7 @@
         function render() {
             if (destroyed) { return; }
             var known = catalog(), shown = prefs.items.filter(function (id) { return id === '-' || known.has(id); });
-            var next = JSON.stringify([prefs.visible, prefs.inRibbon, shown.map(function (id) { return id === '-' ? id : [id, known.get(id).choice, known.get(id).priority]; })]);
+            var next = JSON.stringify([W('common.toolbar.settings'), prefs.visible, prefs.inRibbon, shown.map(function (id) { return id === '-' ? id : [id, known.get(id).choice, known.get(id).priority]; })]);
             if (signature === next) { return; } signature = next;
             bar.hidden = !prefs.visible;
             if (prefs.inRibbon) { bar.removeAttribute('data-toolbar-ribbon'); } else { bar.setAttribute('data-toolbar-ribbon', 'hide'); }
@@ -81,7 +121,7 @@
                 var button = document.createElement('button'); button.type = 'button'; button.setAttribute('data-command', id); group.appendChild(button);
             });
             var tools = document.createElement('div'); tools.className = 'toolbar-group'; tools.setAttribute('role', 'group');
-            tools.setAttribute('aria-label', 'Toolbar Settings'); tools.setAttribute('data-toolbar-end', ''); tools.setAttribute('data-toolbar-priority', '100');
+            tools.setAttribute('aria-label', W('common.toolbar.settings')); tools.setAttribute('data-toolbar-end', ''); tools.setAttribute('data-toolbar-priority', '100');
             tools.innerHTML = '<button type="button" data-command="' + EDIT + '" data-toolbar-glyph-only></button>'; bar.appendChild(tools);
             changed();
             if (global.pudlToolbar) { global.pudlToolbar.enhance(slot); }
@@ -97,7 +137,7 @@
                 });
             }
         }
-        function reason() { return !config || !config.load || !config.set ? 'This host does not save toolbar settings.' : loading ? 'Toolbar settings are loading.' : saving ? 'Toolbar settings are saving.' : null; }
+        function reason() { return !config || !config.load || !config.set ? W('common.toolbar.noSave') : loading ? W('common.toolbar.loading') : saving ? W('common.toolbar.saving') : null; }
         async function persist(next) {
             if (destroyed) { return false; }
             saving = true; changed();
@@ -112,7 +152,7 @@
         async function toggle() {
             var next = Object.assign({}, prefs, { visible: !prefs.visible });
             try { await persist(next); }
-            catch (err) { if (!destroyed) { U.toast('Toolbar settings were not saved: ' + err.message, true); } }
+            catch (err) { if (!destroyed) { U.toast(W('common.toolbar.notSaved', { message: err.message }), true); } }
         }
         function customize() {
             if (opening) { return opening; }
@@ -125,15 +165,15 @@
                     .sort(function (a, b) { return a.label.localeCompare(b.label); }).map(function (c) { return '<option value="' + U.esc(c.id) + '">' + U.esc(c.label) + '</option>'; }).join('');
                 if (Array.from(available.options).some(function (o) { return o.value === prior; })) { available.value = prior; }
                 else { available.selectedIndex = available.options.length ? 0 : -1; }
-                selected.innerHTML = draft.items.map(function (id, i) { return '<option value="' + i + '">' + U.esc(id === '-' ? 'Separator' : entries.has(id) ? entries.get(id).label : id + ' (unavailable)') + '</option>'; }).join('');
+                selected.innerHTML = draft.items.map(function (id, i) { return '<option value="' + i + '">' + U.esc(id === '-' ? W('common.toolbar.separator') : entries.has(id) ? entries.get(id).label : W('common.toolbar.unavailable', { id: id })) + '</option>'; }).join('');
                 selected.selectedIndex = draft.items.length ? Math.max(0, Math.min(index == null ? 0 : index, draft.items.length - 1)) : -1;
                 buttons();
             }
             function buttons() {
                 var available = ui.body.querySelector('[data-available]'), selected = ui.body.querySelector('[data-selected]');
                 var i = selected.selectedIndex, count = draft.items.length, has = !!available.value;
-                ui.body.querySelector('[data-available-caption]').textContent = available.options[available.selectedIndex] ? available.options[available.selectedIndex].text : 'No available commands';
-                ui.body.querySelector('[data-selected-caption]').textContent = selected.options[i] ? selected.options[i].text : 'Toolbar is empty';
+                ui.body.querySelector('[data-available-caption]').textContent = available.options[available.selectedIndex] ? available.options[available.selectedIndex].text : W('common.toolbar.noAvailable');
+                ui.body.querySelector('[data-selected-caption]').textContent = selected.options[i] ? selected.options[i].text : W('common.toolbar.empty');
                 ['add', 'separator', 'remove', 'up', 'down'].forEach(function (op) {
                     ui.body.querySelector('[data-edit="' + op + '"]').disabled = busy || (op === 'add' ? !has || count >= LIMIT : op === 'separator' ? count >= LIMIT : i < 0 || (op === 'up' ? i === 0 : op === 'down' ? i === count - 1 : false));
                 });
@@ -144,24 +184,24 @@
                 draft.visible = ui.body.querySelector('[data-visible]').checked; draft.inRibbon = ui.body.querySelector('[data-ribbon]').checked;
                 ui.dialog.querySelectorAll('button').forEach(function (b) { b.disabled = true; }); ui.body.querySelector('fieldset').disabled = true;
                 persist(normalize(draft, options.defaults)).then(function (ok) { if (ok && !destroyed) { ui.close('apply'); } }).catch(function (err) {
-                    if (!destroyed) { error.textContent = 'Toolbar settings were not saved: ' + err.message; error.hidden = false; }
+                    if (!destroyed) { error.textContent = W('common.toolbar.notSaved', { message: err.message }); error.hidden = false; }
                 }).finally(function () {
                     busy = false;
                     if (!destroyed && ui.dialog.open) { ui.dialog.querySelectorAll('button').forEach(function (b) { b.disabled = false; }); ui.body.querySelector('fieldset').disabled = false; buttons(); }
                 });
             }
-            opening = global.yavcDialog.open({ title: 'Customize ' + options.label + ' Toolbar', className: 'yavc-toolbar-dialog',
-                body: '<fieldset class="yavc-toolbar-fields"><div class="form-group"><label class="form-label" for="' + prefix + 'search">Search Available Commands</label><input class="form-input" id="' + prefix + 'search" type="search" data-search></div>' +
-                    '<div class="yavc-toolbar-columns"><label class="form-label yavc-toolbar-available-label" for="' + prefix + 'available">Available Commands</label><label class="form-label yavc-toolbar-selected-label" for="' + prefix + 'selected">Toolbar Commands</label>' +
+            opening = global.yavcDialog.open({ title: W('common.toolbar.customizeTitle', { app: options.label }), className: 'yavc-toolbar-dialog',
+                body: '<fieldset class="yavc-toolbar-fields"><div class="form-group"><label class="form-label" for="' + prefix + 'search">' + U.esc(W('common.toolbar.search')) + '</label><input class="form-input" id="' + prefix + 'search" type="search" data-search></div>' +
+                    '<div class="yavc-toolbar-columns"><label class="form-label yavc-toolbar-available-label" for="' + prefix + 'available">' + U.esc(W('common.toolbar.available')) + '</label><label class="form-label yavc-toolbar-selected-label" for="' + prefix + 'selected">' + U.esc(W('common.toolbar.selected')) + '</label>' +
                     '<select class="form-input" id="' + prefix + 'available" size="10" data-available></select>' +
-                    '<div class="yavc-toolbar-transfer" role="group" aria-label="Transfer Commands"><button type="button" class="btn" data-edit="add" aria-label="Add to Toolbar" title="Add the selected available command to the toolbar">&gt;</button>' +
-                    '<button type="button" class="btn" data-edit="remove" aria-label="Remove from Toolbar" title="Remove the selected toolbar command">&lt;</button></div>' +
+                    '<div class="yavc-toolbar-transfer" role="group" aria-label="' + U.esc(W('common.toolbar.transfer')) + '"><button type="button" class="btn" data-edit="add" aria-label="' + U.esc(W('common.toolbar.addAria')) + '" title="' + U.esc(W('common.toolbar.addTitle')) + '">&gt;</button>' +
+                    '<button type="button" class="btn" data-edit="remove" aria-label="' + U.esc(W('common.toolbar.removeAria')) + '" title="' + U.esc(W('common.toolbar.removeTitle')) + '">&lt;</button></div>' +
                     '<select class="form-input" id="' + prefix + 'selected" size="10" data-selected></select>' +
                     '<p class="form-help yavc-toolbar-caption" data-available-caption aria-hidden="true"></p><p class="form-help yavc-toolbar-caption" data-selected-caption aria-hidden="true"></p>' +
-                    '<div class="hstack yavc-toolbar-order" role="group" aria-label="Toolbar Order"><button type="button" class="btn btn-sm" data-edit="up"><span class="glyph" data-glyph="arrow-up" aria-hidden="true"></span>Move Up</button>' +
-                    '<button type="button" class="btn btn-sm" data-edit="down"><span class="glyph" data-glyph="arrow-down" aria-hidden="true"></span>Move Down</button><button type="button" class="btn btn-sm" data-edit="separator">Add Separator</button></div></div>' +
-                    '<label class="check"><input type="checkbox" data-visible' + (draft.visible ? ' checked' : '') + '> Show the Toolbar</label><label class="check"><input type="checkbox" data-ribbon' + (draft.inRibbon ? ' checked' : '') + '> Keep Visible with the Ribbon</label><button type="button" class="btn btn-sm" data-edit="reset">Restore Defaults</button></fieldset><p class="form-error" data-error role="alert" hidden></p>',
-                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Apply', primary: true }],
+                    '<div class="hstack yavc-toolbar-order" role="group" aria-label="' + U.esc(W('common.toolbar.order')) + '"><button type="button" class="btn btn-sm" data-edit="up"><span class="glyph" data-glyph="arrow-up" aria-hidden="true"></span>' + U.esc(W('common.toolbar.moveUp')) + '</button>' +
+                    '<button type="button" class="btn btn-sm" data-edit="down"><span class="glyph" data-glyph="arrow-down" aria-hidden="true"></span>' + U.esc(W('common.toolbar.moveDown')) + '</button><button type="button" class="btn btn-sm" data-edit="separator">' + U.esc(W('common.toolbar.addSeparator')) + '</button></div></div>' +
+                    '<label class="check"><input type="checkbox" data-visible' + (draft.visible ? ' checked' : '') + '> ' + U.esc(W('common.toolbar.show')) + '</label><label class="check"><input type="checkbox" data-ribbon' + (draft.inRibbon ? ' checked' : '') + '> ' + U.esc(W('common.toolbar.keepWithRibbon')) + '</label><button type="button" class="btn btn-sm" data-edit="reset">' + U.esc(W('common.toolbar.restore')) + '</button></fieldset><p class="form-error" data-error role="alert" hidden></p>',
+                buttons: [{ id: 'cancel', label: W('common.cancel') }, { id: 'apply', label: W('common.toolbar.apply'), primary: true }],
                 check: function (value) { if (value === 'apply') { apply(); return true; } },
                 onOpen: function (context) {
                     ui = context; dialog = context; lists(0);
@@ -191,12 +231,12 @@
             config.load(FILE, {}).then(function (all) {
                 if (destroyed) { return; } update(all);
                 if (config.onChange) { off = config.onChange(FILE, update); }
-            }).catch(function (err) { if (!destroyed) { U.notice(slot, 'Toolbar settings could not load: ' + err.message, true); } })
+            }).catch(function (err) { if (!destroyed) { U.notice(slot, W('common.toolbar.loadFailed', { message: err.message }), true); } })
                 .finally(function () { loading = false; if (!destroyed) { changed(); } });
         } else { loading = false; }
         return { commands: function () { return [
-            { id: SHOW, label: 'Show the Toolbar', glyph: 'panel', checked: function () { return prefs.visible; }, disabled: function () { return !!reason(); }, reason: reason, run: toggle },
-            { id: EDIT, label: 'Customize Toolbar…', glyph: 'pencil', disabled: function () { return !!reason(); }, reason: reason, run: customize }
+            { id: SHOW, label: W('common.toolbar.show'), glyph: 'panel', checked: function () { return prefs.visible; }, disabled: function () { return !!reason(); }, reason: reason, run: toggle },
+            { id: EDIT, label: W('common.toolbar.customize'), glyph: 'pencil', disabled: function () { return !!reason(); }, reason: reason, run: customize }
         ]; }, destroy: function () { destroyed = true; cancelAnimationFrame(focusFrame); if (off) { off(); } document.removeEventListener('pudl:commands-change', render); if (dialog) { dialog.close('cancel'); } bar.remove(); } };
     }
     var api = { attach: attach, normalize: normalize };

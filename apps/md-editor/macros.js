@@ -3,6 +3,7 @@
 (function () {
     'use strict';
     var K = window.yavcMdEditor, esc = window.yavcUtil.esc, count = 0;
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     async function prepare(engine, text, host) {
         var shared = '', path = '', front = engine.front(text), directory = host.dir ? host.dir() : '~';
         await K.styles();
@@ -16,16 +17,16 @@
         if (path) {
             try {
                 path = host.resolve ? host.resolve(path, 'shortcodes') : window.yavcStyleTools.resolve(path, directory);
-                if (!/^(~\/|\/(?!\/)).+\.md$/i.test(path)) { throw new Error('The shared shortcode file must be a local Markdown file: ' + reference); }
+                if (!/^(~\/|\/(?!\/)).+\.md$/i.test(path)) { throw new Error(T('macros.error.notMarkdown', { reference: reference })); }
                 var found;
                 if (typeof host.read === 'function') { found = await host.read(path, { signal: host.signal, maxBytes: 256 * 1024 }); }
                 else {
-                    if (!host.site) { throw new Error('Shared shortcodes need a way to read files here.'); }
+                    if (!host.site) { throw new Error(T('macros.error.noReader')); }
                     var site = await host.site(), node = site.F && site.F.resolve(null, path);
                     found = node && !node.children ? await site.F.read(node) : null;
                 }
-                if (found == null) { throw new Error('The shared shortcode file was not found: ' + reference); }
-                if (typeof found !== 'string' || new TextEncoder().encode(found).length > 256 * 1024) { throw new Error('The shared shortcode file must be text no larger than 256 KiB: ' + reference); }
+                if (found == null) { throw new Error(T('macros.error.notFound', { reference: reference })); }
+                if (typeof found !== 'string' || new TextEncoder().encode(found).length > 256 * 1024) { throw new Error(T('macros.error.tooLarge', { reference: reference })); }
                 shared = found;
             } catch (err) { shared = ''; problem = String(err && err.message || err); }
         }
@@ -41,7 +42,7 @@
         if(engine&&metadataCache.has(engine))return metadataCache.get(engine);
         var items=catalog(engine).map(function (entry) {
             var d = entry.definition;
-            return { name: d.name, title: d.name, description: 'Custom shortcode' + (entry.shared ? ' from the shared definitions file.' : ' defined in this document.'),
+            return { name: d.name, title: d.name, description: T(entry.shared ? 'macros.description.shared' : 'macros.description.local'),
                 kind: d.container ? 'container' : d.inline ? 'inline' : 'block',
                 params: (d.parameters || []).map(function (p) { return { name: p.name, description: p.help || '', required: false }; }),
                 example: '{{' + d.name + '}}' + (d.container ? '\nText.\n{{/' + d.name + '}}' : '') };
@@ -66,7 +67,7 @@
                 var args = [];
                 for (var p of (d.parameters || [])) {
                     var value = values[p.name];
-                    if (/[{}\r\n\u0000]/.test(value)) { return { problem: 'Arguments cannot contain braces, line breaks or null characters in shortcode source.', field: p.name }; }
+                    if (/[{}\r\n\u0000]/.test(value)) { return { problem: T('macros.error.arguments'), field: p.name }; }
                     args.push(p.name + '=' + '"' + value.replace(/(["\\])/g, '\\$1') + '"');
                 }
                 return '{{' + name + (args.length ? ':' + args.join(' ') : '') + '}}';
@@ -89,7 +90,7 @@
             if (before) {
                 var closing = before.text.indexOf('{{/') === 0;
                 return { from: before.from + (closing ? 3 : 2), validFor: /^[a-z0-9-]*$/,
-                    options: list.filter(function (item) { return !closing || item.kind === 'container'; }).map(function (item) { return { label: item.name, type: 'keyword', detail: 'Custom Shortcode', info: item.description, apply: item.name + (!closing && item.params.length ? ':' : '') }; }) };
+                    options: list.filter(function (item) { return !closing || item.kind === 'container'; }).map(function (item) { return { label: item.name, type: 'keyword', detail: T('macros.completion.detail'), info: item.description, apply: item.name + (!closing && item.params.length ? ':' : '') }; }) };
             }
             var args = context.matchBefore(/\{\{([a-z][a-z0-9-]*):[^}]*$/);
             if (!args) { return null; }
@@ -110,13 +111,13 @@
         function show() { var draft = drafts[selected]; api.body.querySelector('[data-macro-name]').value = draft.name; api.body.querySelector('[data-macro-name]').readOnly = selected < entries.length; api.body.querySelector('[data-macro-body]').value = draft.body; }
         function abort() { if (api && !closed) { api.close('cancel'); } }
         try {
-            return await window.yavcDialog.open({ title: 'Custom Shortcodes', className: 'md-style-dialog',
-                body: '<p class="form-help md-macro-intro">' + esc(opts.help || 'Definitions belong to this document.') + ' Each parameter becomes a field when you insert the shortcode. Put {{content}} on its own template line to edit the body as rich text.</p>' +
-                    '<div class="form-group"><label class="form-label" for="' + id + '-select">Definition</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-select" data-macro-select>' + drafts.map(function (draft, i) { return '<option value="' + i + '">' + esc(i === entries.length ? 'New Definition' : draft.name) + '</option>'; }).join('') + '</select></span></div>' +
-                    '<div class="form-group"><label class="form-label" for="' + id + '-name">Shortcode Name</label><input class="form-input" id="' + id + '-name" data-macro-name placeholder="callout" aria-describedby="' + id + '-name-error"><p class="form-error" id="' + id + '-name-error" data-macro-name-error role="alert" hidden></p></div>' +
-                    '<div class="form-group"><label class="form-label" for="' + id + '-body">Template Markdown</label><textarea class="form-textarea" id="' + id + '-body" data-macro-body rows="12" spellcheck="false"></textarea></div>' +
-                    window.yavcDialog.pathField({id:id+'-shared',label:'Shared Definitions File',value:context.reference,accept:'.md',maxBytes:256*1024,help:'Optional local Markdown file. Edit it in Editor; this document can override its definitions.'}),
-                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Apply Definitions', primary: true }],
+            return await window.yavcDialog.open({ title: T('macros.dialog.title'), className: 'md-style-dialog',
+                body: '<p class="form-help md-macro-intro">' + esc(T('macros.dialog.intro', { help: opts.help || T('macros.dialog.help'), content: '{{content}}' })) + '</p>' +
+                    '<div class="form-group"><label class="form-label" for="' + id + '-select">' + esc(T('macros.field.definition')) + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-select" data-macro-select>' + drafts.map(function (draft, i) { return '<option value="' + i + '">' + esc(i === entries.length ? T('macros.option.new') : draft.name) + '</option>'; }).join('') + '</select></span></div>' +
+                    '<div class="form-group"><label class="form-label" for="' + id + '-name">' + esc(T('macros.field.name')) + '</label><input class="form-input" id="' + id + '-name" data-macro-name placeholder="callout" aria-describedby="' + id + '-name-error"><p class="form-error" id="' + id + '-name-error" data-macro-name-error role="alert" hidden></p></div>' +
+                    '<div class="form-group"><label class="form-label" for="' + id + '-body">' + esc(T('macros.field.template')) + '</label><textarea class="form-textarea" id="' + id + '-body" data-macro-body rows="12" spellcheck="false"></textarea></div>' +
+                    window.yavcDialog.pathField({id:id+'-shared',label:T('macros.field.shared'),value:context.reference,accept:'.md',maxBytes:256*1024,help:T('macros.field.sharedHelp')}),
+                buttons: [{ id: 'cancel', label: T('macros.cancel') }, { id: 'apply', label: T('macros.apply'), primary: true }],
                 onOpen: function (opened) {
                     api = opened; show(); opts.signal.addEventListener('abort', abort, { once: true });
                     api.body.querySelector('#'+id+'-shared').setAttribute('data-macro-shared','');
@@ -130,13 +131,13 @@
                     capture();
                     var nameField = api.body.querySelector('[data-macro-name]'), nameError = api.body.querySelector('[data-macro-name-error]'), addedName = drafts[entries.length].name;
                     if (addedName && !/^[a-z][a-z0-9-]*$/.test(addedName)) {
-                        nameError.textContent = 'A shortcode name must start with a lowercase letter and contain only lowercase letters, digits and hyphens.'; nameError.hidden = false;
+                        nameError.textContent = T('macros.error.name'); nameError.hidden = false;
                         api.body.querySelector('[data-macro-select]').value = String(entries.length); selected = entries.length; show(); nameField.setAttribute('aria-invalid', 'true'); nameField.focus(); return true;
                     }
                     nameError.hidden = true; nameField.removeAttribute('aria-invalid');
                     busy = true; api.dialog.querySelectorAll('input, textarea, select, button').forEach(function (element) { element.disabled = true; });
                     Promise.resolve().then(async function () {
-                        if (!opts.current()) { throw new Error('The document changed. Close and reopen Custom Shortcodes.'); }
+                        if (!opts.current()) { throw new Error(T('macros.error.changed')); }
                         var text = opts.text;
                         for (var i = entries.length - 1; i >= 0; i--) { if (drafts[i].body !== entries[i].body) { text = text.slice(0, entries[i].from) + bodyText(drafts[i].body) + text.slice(entries[i].to); } }
                         var added = drafts[entries.length];
@@ -148,9 +149,9 @@
                         if (problem) { throw new Error(problem.name + ': ' + problem.problem); }
                         var local = next.engine.macros().entries.filter(function (entry) { return !entry.shared; });
                         if (local.length !== entries.length + (added.name ? 1 : 0) || local.some(function (entry, i) { return entry.name !== drafts[i].name || entry.body !== (i < entries.length && drafts[i].body === entries[i].body ? entries[i].body : bodyText(drafts[i].body)); })) {
-                            throw new Error('The definitions did not round-trip as written. Close unfinished Markdown blocks and keep {{/define}} outside the template body.');
+                            throw new Error(T('macros.error.roundTrip', { define: '{{/define}}' }));
                         }
-                        if (closed || !opts.current() || opts.signal.aborted) { throw new Error('The document changed. Close and reopen Custom Shortcodes.'); }
+                        if (closed || !opts.current() || opts.signal.aborted) { throw new Error(T('macros.error.changed')); }
                         await opts.save(text); api.close('saved');
                     }).catch(function (err) { if (!closed) { window.yavcUtil.notice(api.body, err.message, true); } }).finally(function () { busy = false; if (!closed) { api.dialog.querySelectorAll('input, textarea, select, button').forEach(function (element) { element.disabled = false; }); } });
                     return true;

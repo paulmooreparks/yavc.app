@@ -3,12 +3,14 @@
 (function () {
     'use strict';
     var count = 0, units = { in: 72, mm: 72 / 25.4, cm: 72 / 2.54, pt: 1 };
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
+    var GROUPS = { 'Common': 'pageSetup.group.common', 'Architectural': 'pageSetup.group.architectural', 'Chinese and Taiwanese': 'pageSetup.group.chinese', 'ISO A': 'pageSetup.group.isoA', 'ISO B': 'pageSetup.group.isoB', 'ISO Envelopes': 'pageSetup.group.isoEnvelopes', 'ISO Untrimmed and Cards': 'pageSetup.group.isoCards', 'Japanese': 'pageSetup.group.japanese', 'North American': 'pageSetup.group.northAmerican', 'Other Inch Sizes': 'pageSetup.group.otherInch', 'Other Metric': 'pageSetup.group.otherMetric', 'Photo': 'pageSetup.group.photo' };
     var presets = [
-        { id: 'normal', label: 'Normal (1 in)', values: [72, 72, 72, 72] }, // check-ignore(title-case-labels): in is the lowercase inch unit, not a title word.
-        { id: 'narrow', label: 'Narrow (0.5 in)', values: [36, 36, 36, 36] }, // check-ignore(title-case-labels): in is the lowercase inch unit, not a title word.
-        { id: 'moderate', label: 'Moderate (1 in Top/Bottom, 0.75 in Sides)', values: [72, 54, 72, 54] },
-        { id: 'wide', label: 'Wide (1 in Top/Bottom, 2 in Sides)', values: [72, 144, 72, 144] },
-        { id: 'none', label: 'No Margins', values: [0, 0, 0, 0] }
+        { id: 'normal', key: 'pageSetup.preset.normal', values: [72, 72, 72, 72] },
+        { id: 'narrow', key: 'pageSetup.preset.narrow', values: [36, 36, 36, 36] },
+        { id: 'moderate', key: 'pageSetup.preset.moderate', values: [72, 54, 72, 54] },
+        { id: 'wide', key: 'pageSetup.preset.wide', values: [72, 144, 72, 144] },
+        { id: 'none', key: 'pageSetup.preset.none', values: [0, 0, 0, 0] }
     ];
     function same(values) { return values.every(function (n) { return Math.abs(n - values[0]) < 1e-7; }); }
     function fmt(value) { return String(+value.toFixed(9)); }
@@ -21,8 +23,8 @@
         var draft = { width: initial.width, height: initial.height, margins: [initial.margins[1], initial.margins[2], initial.margins[3], initial.margins[0]] };
         var authoredUnit = /(in|mm|cm|pt)\b/.exec(source.page || source.margins || '');
         var unit = stock ? stock.unit : authoredUnit ? authoredUnit[1] : 'mm', linked = same(draft.margins), paperId = stock ? stock.id : 'custom', rendered = {};
-        function field(key, label) { return '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + label + '</label><div class="md-page-measure"><span class="number-field"><input class="form-input" type="number" step="any" min="0" id="' + id + '-' + key + '" data-measure="' + key + '"></span><span data-unit-label aria-hidden="true"></span></div></div>'; }
-        function choice(key, label, options) { return '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + label + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-' + key + '" data-choice="' + key + '">' + options + '</select></span></div>'; }
+        function field(key, label) { return '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + esc(label) + '</label><div class="md-page-measure"><span class="number-field"><input class="form-input" type="number" step="any" min="0" id="' + id + '-' + key + '" data-measure="' + key + '"></span><span data-unit-label aria-hidden="true"></span></div></div>'; }
+        function choice(key, label, options) { return '<div class="form-group"><label class="form-label" for="' + id + '-' + key + '">' + esc(label) + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-' + key + '" data-choice="' + key + '">' + options + '</select></span></div>'; }
         function option(value, label) { return '<option value="' + esc(value) + '">' + esc(label) + '</option>'; }
         function control(key) { return api.body.querySelector('[data-measure="' + key + '"]'); }
         function visible(node) { return node.closest('.form-group').querySelector('label').control || node; }
@@ -30,7 +32,7 @@
         function commitActive() { var node = document.activeElement; if (node && api.body.contains(node) && node.closest('.number-field')) { node.blur(); } }
         function number(key) {
             var node = control(key), n = node.value.trim() === '' ? NaN : Number(node.value);
-            if ((visible(node).getAttribute('aria-invalid') === 'true' && node.dataset.pageError !== 'layout') || !Number.isFinite(n) || n < 0 || ((key === 'width' || key === 'height') && n === 0)) { throw Object.assign(new Error('Enter a valid ' + (key === 'all' ? 'margin' : key) + ' in ' + unit + '.'), { field: key, numeric: true }); }
+            if ((visible(node).getAttribute('aria-invalid') === 'true' && node.dataset.pageError !== 'layout') || !Number.isFinite(n) || n < 0 || ((key === 'width' || key === 'height') && n === 0)) { throw Object.assign(new Error(T('pageSetup.error.measure', { field: key, unit: unit })), { field: key, numeric: true }); }
             if (rendered[key] && node.value === rendered[key].text) { return rendered[key].points; }
             return n * units[unit];
         }
@@ -61,7 +63,7 @@
                 var key = node.dataset.measure;
                 rendered[key] = { text: node.value, points: key === 'width' || key === 'height' ? draft[key] : draft.margins[key === 'all' ? 0 : ['top','right','bottom','left'].indexOf(key)] };
                 node.removeAttribute('aria-invalid'); node.removeAttribute('aria-describedby'); delete node.dataset.pageError;
-                node.setAttribute('aria-label', node.closest('.form-group').querySelector('label').textContent + ' (' + unit + ')');
+                node.setAttribute('aria-label', T('pageSetup.measureLabel', { label: node.closest('.form-group').querySelector('label').textContent, unit: unit }));
                 if (window.pudlFields) { window.pudlFields.refresh(node); }
             });
         }
@@ -71,28 +73,28 @@
                 var group = favorites.indexOf(item.id) >= 0 ? 'Common' : item.group;
                 if (!groups.has(group)) { groups.set(group, []); } groups.get(group).push(item);
             });
-            var html = option('custom', 'Custom Size');
+            var html = option('custom', T('pageSetup.paper.custom'));
             Array.from(groups.keys()).sort(function (a, b) { return a === 'Common' ? -1 : b === 'Common' ? 1 : a.localeCompare(b); }).forEach(function (group) {
-                html += '<optgroup label="' + esc(group) + '">' + groups.get(group).map(function (item) { return option(item.id, item.label + ' (' + item.width + ' × ' + item.height + ' ' + item.unit + ')'); }).join('') + '</optgroup>';
+                html += '<optgroup label="' + esc(GROUPS[group] ? T(GROUPS[group]) : group) + '">' + groups.get(group).map(function (item) { return option(item.id, T('pageSetup.paper.option', { label: item.label, width: item.width, height: item.height, unit: item.unit })); }).join('') + '</optgroup>';
             });
             if (paperId !== 'custom' && !Array.from(groups.values()).some(function (items) { return items.some(function (item) { return item.id === paperId; }); })) {
-                var current = P.lookup(paperId); if (current) { html += option(current.id, current.label + ' (Current)'); }
+                var current = P.lookup(paperId); if (current) { html += option(current.id, T('pageSetup.paper.current', { label: current.label })); }
             }
             select('paper').innerHTML = html; select('paper').value = paperId;
         }
         function abort() { if (api) { api.close('cancel'); } }
         try {
-            return await window.yavcDialog.open({ title: 'Page Setup', className: 'md-page-setup', body:
-                '<div class="md-page-setup-units">' + choice('units','Units',option('in','Inches') + option('mm','Millimeters') + option('cm','Centimeters') + option('pt','Points')) + '</div>' +
-                '<div class="md-page-setup-grid"><fieldset class="form-fieldset md-page-settings"><legend>Paper</legend>' +
-                '<div class="form-group"><label class="form-label" for="' + id + '-filter">Find a Paper Size</label><input class="form-input" type="search" id="' + id + '-filter" data-paper-filter placeholder="For example, A4, Letter or JIS"></div>' +
-                choice('paper','Paper Size','') + '<div class="md-page-pair">' + field('width','Width') + field('height','Height') + '</div>' +
-                choice('orientation','Orientation',option('portrait','Portrait') + option('landscape','Landscape')) +
-                '<p class="form-help">Choose a standard size, or enter a custom width and height. Changing a dimension selects Custom Size.</p></fieldset>' +
-                '<fieldset class="form-fieldset md-page-settings"><legend>Margins</legend>' + choice('preset','Preset',presets.map(function (p) { return option(p.id,p.label); }).join('') + option('custom','Custom Margins')) +
-                '<label class="check"><input type="checkbox" data-link-margins>Use the Same Margin on All Sides</label>' + field('all','All Sides') +
-                '<div class="md-page-pair">' + field('top','Top') + field('bottom','Bottom') + field('left','Left') + field('right','Right') + '</div></fieldset></div>',
-                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Apply', primary: true }],
+            return await window.yavcDialog.open({ title: T('pageSetup.dialog.title'), className: 'md-page-setup', body:
+                '<div class="md-page-setup-units">' + choice('units',T('pageSetup.field.units'),option('in',T('pageSetup.unit.in')) + option('mm',T('pageSetup.unit.mm')) + option('cm',T('pageSetup.unit.cm')) + option('pt',T('pageSetup.unit.pt'))) + '</div>' +
+                '<div class="md-page-setup-grid"><fieldset class="form-fieldset md-page-settings"><legend>' + esc(T('pageSetup.legend.paper')) + '</legend>' +
+                '<div class="form-group"><label class="form-label" for="' + id + '-filter">' + esc(T('pageSetup.field.filter')) + '</label><input class="form-input" type="search" id="' + id + '-filter" data-paper-filter placeholder="' + esc(T('pageSetup.filter.placeholder')) + '"></div>' +
+                choice('paper',T('pageSetup.field.paper'),'') + '<div class="md-page-pair">' + field('width',T('pageSetup.field.width')) + field('height',T('pageSetup.field.height')) + '</div>' +
+                choice('orientation',T('pageSetup.field.orientation'),option('portrait',T('pageSetup.orientation.portrait')) + option('landscape',T('pageSetup.orientation.landscape'))) +
+                '<p class="form-help">' + esc(T('pageSetup.help.paper')) + '</p></fieldset>' +
+                '<fieldset class="form-fieldset md-page-settings"><legend>' + esc(T('pageSetup.legend.margins')) + '</legend>' + choice('preset',T('pageSetup.field.preset'),presets.map(function (p) { return option(p.id,T(p.key)); }).join('') + option('custom',T('pageSetup.preset.custom'))) +
+                '<label class="check"><input type="checkbox" data-link-margins>' + esc(T('pageSetup.field.linkMargins')) + '</label>' + field('all',T('pageSetup.field.all')) +
+                '<div class="md-page-pair">' + field('top',T('pageSetup.field.top')) + field('bottom',T('pageSetup.field.bottom')) + field('left',T('pageSetup.field.left')) + field('right',T('pageSetup.field.right')) + '</div></fieldset></div>',
+                buttons: [{ id: 'cancel', label: T('pageSetup.cancel') }, { id: 'apply', label: T('pageSetup.apply'), primary: true }],
                 onOpen: function (opened) {
                     api = opened; api.dialog.querySelector('form').noValidate = true;
                     opts.signal.addEventListener('abort', abort, { once: true }); papers(''); render();
@@ -133,12 +135,12 @@
                         var group = event.target.closest('.form-group'), node = group && group.querySelector('[data-measure]');
                         if (node && node.dataset.pageError) { node.removeAttribute('aria-invalid'); node.removeAttribute('aria-describedby'); visible(node).removeAttribute('aria-invalid'); visible(node).removeAttribute('aria-describedby'); delete node.dataset.pageError; }
                     }, true);
-                    if (initialProblem) { window.yavcUtil.notice(api.body, initialProblem + ' Correct the settings before applying.', true); }
+                    if (initialProblem) { window.yavcUtil.notice(api.body, T('pageSetup.problem', { problem: initialProblem }), true); }
                 },
                 check: function () {
                     commitActive();
                     try {
-                        if (!opts.current() || opts.signal.aborted) { throw new Error('The document changed. Close and reopen Page Setup.'); }
+                        if (!opts.current() || opts.signal.aborted) { throw new Error(T('pageSetup.error.changed')); }
                         capture();
                         var orientation = select('orientation').value, dims = [draft.width,draft.height].sort(function (a,b) { return a-b; });
                         // Dimensions are physical; orientation follows their order after a manual edit.

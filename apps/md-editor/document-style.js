@@ -3,6 +3,7 @@
 (function () {
     'use strict';
     var LIMIT = 256 * 1024, sequence = 0, surfaces = new WeakMap();
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     var TOKENS = /^--(doc-(font|font-heading|size|leading|paragraph-spacing|ink|muted|accent|rule|page|code|warning|danger|positive)|deck-(bg|ink|heading|muted|accent|rule|code))$/;
     // This first compiler admits typography and layout without resource loads.
     // Containment, positioning and animation remain under host control.
@@ -15,17 +16,17 @@
         // Reject escapes until resource parsing has a token-aware resolver.
         // A textual url() check alone cannot recognize escaped CSS functions.
         if (new TextEncoder().encode(css).length > LIMIT || /\\/.test(css)) {
-            return { css: '', classes: [], problems: ['Stylesheets must be at most 256 KiB and may not contain CSS escapes.'] };
+            return { css: '', classes: [], problems: [T('documentStyle.problem.escapes')] };
         }
         function clean(rule) {
             if (rule.type !== CSSRule.STYLE_RULE) {
-                problem('At-rules are not supported in document styles yet.'); return '';
+                problem(T('documentStyle.problem.atRules')); return '';
             }
             var declarations = [];
             for (var i = 0; i < rule.style.length; i++) {
                 var name = rule.style[i], value = rule.style.getPropertyValue(name);
                 if ((!PAINT.test(name) && !TOKENS.test(name)) || /url\s*\(|image-set\s*\(|expression\s*\(|attr\s*\(/i.test(value)) {
-                    problem('Unsupported or resource-loading declarations were omitted.'); continue;
+                    problem(T('documentStyle.problem.declarations')); continue;
                 }
                 declarations.push(name + ':' + value + (rule.style.getPropertyPriority(name) ? '!important' : '') + ';');
             }
@@ -41,8 +42,8 @@
             sheet.replaceSync(':scope {\n' + css + '\n}');
             var first = sheet.cssRules[0];
             if (first && first.type === CSSRule.STYLE_RULE && first.selectorText === ':scope') { result = clean(first); }
-            if (sheet.cssRules.length > 1) { problem('Rules outside the document scope were omitted.'); }
-        } catch (err) { problem('The browser could not parse this stylesheet.'); }
+            if (sheet.cssRules.length > 1) { problem(T('documentStyle.problem.scope')); }
+        } catch (err) { problem(T('documentStyle.problem.parse')); }
         return { css: result ? '@scope ([data-md-style~="' + key + '"]) to ([data-host-suggestion]) {' + result + '}' : '', classes: Array.from(classes).sort(), problems: problems };
     }
     function tokens(el) { return (el.getAttribute('data-md-style') || '').split(/\s+/).filter(Boolean); }
@@ -99,7 +100,7 @@
             if (disposed) { return; }
             if (base) { layers = [base].concat(layers); }
             var size = layers.reduce(function (n, css) { return n + new TextEncoder().encode(css).length; }, 0);
-            if (size > LIMIT || layers.length > 128) { layers = []; problems.push('Combined document styles exceed the supported size.'); }
+            if (size > LIMIT || layers.length > 128) { layers = []; problems.push(T('documentStyle.problem.size')); }
             var parts = layers.map(function (css) { return compile(key, css); });
             result = { css: parts.map(function (p) { return p.css; }).join('\n'),
                 classes: Array.from(new Set([].concat.apply([], parts.map(function (p) { return p.classes; })))).sort(),
@@ -122,14 +123,14 @@
             if (disposed || current !== revision) { return { applied: false }; }
             if (!nextPath) { return { applied: true }; }
             if (!localSheet(nextPath)) {
-                install(layers, ['Shared stylesheets must be resolved local .css paths.']); return { applied: true };
+                install(layers, [T('documentStyle.problem.path')]); return { applied: true };
             }
-            if (!opts.read) { install(layers, ['This host cannot read shared stylesheets.']); return { applied: true }; }
+            if (!opts.read) { install(layers, [T('documentStyle.problem.noReader')]); return { applied: true }; }
             if (!shared) {
                 var token = {}; readToken = token;
                 shared = Promise.resolve().then(function () { return !disposed && readToken === token ? opts.read(nextPath) : null; }).then(function (text) {
-                    return typeof text === 'string' ? { text: text } : { problem: 'The shared stylesheet was not found.' };
-                }, function () { return { problem: 'The shared stylesheet could not be read.' }; });
+                    return typeof text === 'string' ? { text: text } : { problem: T('documentStyle.problem.notFound') };
+                }, function () { return { problem: T('documentStyle.problem.unreadable') }; });
             }
             var loaded = await shared;
             if (disposed || current !== revision) { return { applied: false }; }

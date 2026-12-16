@@ -169,7 +169,7 @@ rules.push({ id: 'format-glyph-defined', run() {
   const f = 'apps/md-editor/kit.js';
   const src = text.get(f);
   if (!src) return;
-  const block = /var FORMATS = \[([\s\S]*?)\n    \];/.exec(src);
+  const block = /var FORMATS = \[([\s\S]*?)\n    \](?:;|\.map)/.exec(src);
   if (!block) { report('format-glyph-defined', f, null, 'the FORMATS table was not found, so its glyphs were not checked'); return; }
   const defined = rootGlyphs();
   const from = src.indexOf(block[1]);
@@ -454,6 +454,36 @@ rules.push({ id: 'title-case-labels', run() {
       if (word) report('title-case-labels', f, m.index, `the menu or link text "${raw.trim()}" is not title case ("${word}")`);
     });
   }
+} });
+
+// Editor and Docs words live in catalogs (docs/design/internationalization.md in
+// Dinah's repository, section 6.2). Every key the shared sources ask for must
+// exist in the English catalog, and the catalogs the applets ship must be the
+// ones scripts/sync-locales.mjs builds from the shared sources.
+rules.push({ id: 'i18n-keys', run() {
+  const have = new Set();
+  for (const f of ['apps/text-workspace/locales/en.json', 'apps/md-editor/locales/en.json']) {
+    try { Object.keys(JSON.parse(text.get(f) || '{}')).forEach((k) => have.add(k)); } catch (e) { report('i18n-keys', f, null, 'the catalog is not valid JSON'); }
+  }
+  if (!have.size) return;
+  for (const f of js.filter((f) => /^apps\/(?:text-workspace|md-editor|editor|docs)\//.test(f) && !f.includes('/test/'))) {
+    each(/(?:T|yavcI18n\.t|i18n\.t)\(\s*'([A-Za-z][\w.]*)'/g, text.get(f), (m) => { if (!have.has(m[1])) report('i18n-keys', f, m.index, `the key ${m[1]} is not in the English catalog`); });
+  }
+  const common = JSON.parse(text.get('apps/content-kit/locales/en.json') || '{}');
+  for (const f of ['internal/web/static/command-toolbar.js', 'internal/web/static/dialogs.js']) {
+    each(/(?:W|word)\(\s*'(common\.[\w.]+)'/g, text.get(f) || '', (m) => { if (!(m[1] in common)) report('i18n-keys', f, m.index, `the key ${m[1]} is not in apps/content-kit/locales/en.json`); });
+  }
+  // A translation or the pseudo catalog may not have a key the English catalog lacks.
+  for (const app of ['editor', 'docs', 'diagrams', 'slides']) {
+    const en = (() => { try { return JSON.parse(text.get(`apps/${app}/locales/en.json`) || 'null'); } catch (e) { return null; } })();
+    if (!en) continue;
+    for (const f of files.filter((f) => new RegExp(`^apps/${app}/locales/(?!en\.json)[^/]+\.json$`).test(f))) {
+      let other = {}; try { other = JSON.parse(text.get(f)); } catch (e) { report('i18n-keys', f, null, 'the catalog is not valid JSON'); continue; }
+      for (const k of Object.keys(other)) if (!(k in en)) report('i18n-keys', f, null, `the key ${k} is not in ${app}'s en.json`);
+    }
+  }
+  try { execFileSync(process.execPath, ['scripts/sync-locales.mjs', '--check'], { cwd: ROOT, stdio: 'pipe', windowsHide: true }); }
+  catch (e) { report('i18n-keys', 'scripts/sync-locales.mjs', null, String(e.stderr || e.message).trim()); }
 } });
 
 // The extracted workspace cannot regain the site's storage or route assumptions.

@@ -28,6 +28,7 @@
     }
   },
   "actions": "actions.json",
+  "locales": "locales",
   "wants": [
     "snapshot",
     "fs",

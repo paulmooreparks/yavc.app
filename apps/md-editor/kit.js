@@ -44,7 +44,11 @@
 
     var HERE = ((document.currentScript && document.currentScript.src) || '/applets/md-editor/kit.js').split('?')[0].replace(/[^/]*$/, '');
     var STAMP = (function () { var s = (document.currentScript && document.currentScript.src) || ''; return s.indexOf('?') >= 0 ? s.slice(s.indexOf('?')) : ''; })();
-    var PLACEHOLDER = 'Type here.';
+    /* The words a person reads come from the shared translator (apps/content-kit/i18n.js), asked when they are used so that a change of language shows at the next open. The hosts carry the kit's keys, all of which begin kit. */
+    function T(key, vars) { return window.yavcI18n ? window.yavcI18n.t(key, vars) : String(key); }
+    function placeholderText() { return T('kit.placeholder'); }
+    /* A table row (an array) whose label, at index, is read from the catalog each time it is asked for, so the tables the hosts share keep their shape. */
+    function lazyAt(row, index, key, vars) { Object.defineProperty(row, index, { get: function () { return T(key, vars); }, enumerable: true, configurable: true }); return row; }
 
     var loadScript = window.yavcUtil.loadScript;
 
@@ -102,9 +106,21 @@
         if (!languagesReady) { languagesReady = loadScript(HERE + 'languages.js' + STAMP).catch(function () { languagesReady = null; }); }
         return languagesReady;
     }
+    /* The kit's words come from the translator of the applet that loaded it. An applet that has made none yet (Slides, until it does) gets the
+       kit's own English catalog, so the kit never reads its words before they have arrived. */
+    var wordsReady = null;
+    function words() {
+        if (!wordsReady) {
+            wordsReady = (window.yavcI18n ? Promise.resolve() : loadScript(new URL('../content-kit/i18n.js', HERE).href + STAMP)).then(function () {
+                if (window.yavcI18n.any()) return null;
+                return window.yavcI18n.create({ app: 'md-editor', dir: HERE + 'locales/' }).ready;
+            }).catch(function (e) { wordsReady = null; throw e; });
+        }
+        return wordsReady;
+    }
     function libs() {
         if (!cmReady) { cmReady = loadScript(HERE + 'vendor/codemirror-6.43/codemirror.js?v=13').then(function () { cmLibrary = window.yavcCodeMirror; return cmLibrary; }).catch(function (e) { cmReady = null; throw e; }); }
-        return cmReady.then(function (lib) { return languages().then(function () { return lib; }); });
+        return cmReady.then(function (lib) { return Promise.all([languages(), words()]).then(function () { return lib; }); });
     }
     /* Enter or Backspace on an empty list item in Markdown text leaves the list, as other editors do and as the visual view does (page-view.js
        leaveEmptyItem). CodeMirror's own Markdown Enter first turned a tight list loose and wrote another empty item, and wrote a line that
@@ -206,11 +222,11 @@
     /* === The tables ======================================================= */
 
     var FORMATS = [
-        ['bold', 'Bold', 'bold', 'Mod-b'], ['italic', 'Italic', 'italic', 'Mod-i'], ['underline', 'Underline', 'underline', 'Mod-u'], ['strike', 'Strike Through', 'strike'],
-        ['code', 'Code', 'code', 'Mod-`'], ['highlight', 'Highlight', 'yavc-highlight', 'Mod-Shift-h'],
-        ['superscript', 'Superscript', 'yavc-superscript'], ['subscript', 'Subscript', 'yavc-subscript'], ['link', 'Link…', 'link', 'Mod-k'],
-        ['bullets', 'Bulleted List', 'list'], ['numbers', 'Numbered List', 'list-numbered'], ['quote', 'Quote', 'quote'], ['color', 'Text Color…', 'colour'], ['class', 'Text Style…', 'tag']
-    ];
+        ['bold', null, 'bold', 'Mod-b'], ['italic', null, 'italic', 'Mod-i'], ['underline', null, 'underline', 'Mod-u'], ['strike', null, 'strike'],
+        ['code', null, 'code', 'Mod-`'], ['highlight', null, 'yavc-highlight', 'Mod-Shift-h'],
+        ['superscript', null, 'yavc-superscript'], ['subscript', null, 'yavc-subscript'], ['link', null, 'link', 'Mod-k'],
+        ['bullets', null, 'list'], ['numbers', null, 'list-numbered'], ['quote', null, 'quote'], ['color', null, 'colour'], ['class', null, 'tag']
+    ].map(function (f) { return lazyAt(f, 1, 'kit.format.' + f[0]); });
     /* The classes a stylesheet defines, for the Style dialog. */
     function classesOf(css) {
         var out = {}, re = /\.([A-Za-z][A-Za-z0-9-]*)/g, m;
@@ -222,35 +238,38 @@
        alignment, indenting, a smaller or a larger size, and a block that
        stays on one page. */
     var STOCK_CLASSES = ['center', 'right', 'justify', 'indent', 'small', 'lead', 'no-break'];
-    var STYLES = [['paragraph', 'Paragraph', 'Mod-0']].concat([1, 2, 3, 4, 5, 6].map(function (n) { return ['h' + n, 'Heading ' + n, 'Mod-' + n]; }));
+    var STYLES = [lazyAt(['paragraph', null, 'Mod-0'], 1, 'kit.style.paragraph')].concat([1, 2, 3, 4, 5, 6].map(function (n) { return lazyAt(['h' + n, null, 'Mod-' + n], 1, 'kit.style.heading', { level: n }); }));
+    /* The labels and the sample words in the Markdown are read from the catalog when they are asked for, so each entry has them as getters. */
     var INSERTS = [
-        { id: 'insert-checklist', label: 'Checklist', markdown: '- [ ] ' + PLACEHOLDER },
-        { id: 'insert-table', label: 'Table', markdown: '| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| | | |\n| | | |' },
-        { id: 'insert-code', label: 'Code Block', markdown: '```\ncode\n```' }
+        { id: 'insert-checklist', get label() { return T('kit.insert.checklist'); }, get markdown() { return '- [ ] ' + placeholderText(); } },
+        { id: 'insert-table', get label() { return T('kit.insert.table'); }, get markdown() { return '| ' + [1, 2, 3].map(function (n) { return T('kit.insert.tableHeading', { n: n }); }).join(' | ') + ' |\n| --- | --- | --- |\n| | | |\n| | | |'; } },
+        { id: 'insert-code', get label() { return T('kit.insert.codeBlock'); }, get markdown() { return '```\n' + T('kit.insert.codeSample') + '\n```'; } }
     ];
+    function camel(name) { return name.replace(/-([a-z])/g, function (m, c) { return c.toUpperCase(); }); }
+    function boxed(name, title) { return function () { return '{{' + name + (title ? ':' + T(title) : '') + '}}\n' + placeholderText() + '\n{{/' + name + '}}'; }; }
     var SHORTCODES = [
-        ['figure', 'Picture', '{{figure:src="" alt="What it shows" width=60%}}'],
-        ['columns', 'Columns', '{{columns}}\n' + PLACEHOLDER + '\n\n{{column}}\n\nThe second column.\n{{/columns}}'],
-        ['tip', 'Tip', '{{tip:A title}}\n' + PLACEHOLDER + '\n{{/tip}}'],
-        ['note', 'Note', '{{note:A title}}\n' + PLACEHOLDER + '\n{{/note}}'],
-        ['info', 'Information Notice', '{{info:A title}}\n' + PLACEHOLDER + '\n{{/info}}'],
-        ['warning', 'Warning', '{{warning:A title}}\n' + PLACEHOLDER + '\n{{/warning}}'],
-        ['expand', 'Expand', '{{expand:The title}}\n' + PLACEHOLDER + '\n{{/expand}}'],
-        ['video', 'Video…', null],
-        ['applet', 'Applet…', null],
-        ['diagram', 'Diagram from a File…', null],
-        ['code', 'Code Listing from a File…', null],
-        ['color', 'Colored Words', '{{color:accent}}these words{{/color}}'],
-        ['toc', 'Contents…', null],
-        ['status', 'Status Label…', null],
-        ['kbd', 'Keys…', null],
-        ['glyph', 'Glyph…', null],
-        ['page', 'Page Link…', null],
-        ['anchor', 'Anchor…', null],
-        ['draft-note', 'Note to Self', '{{draft-note}}\n' + PLACEHOLDER + '\n{{/draft-note}}'],
-        ['caption', 'Caption', '{{caption}}\n' + PLACEHOLDER + '\n{{/caption}}'],
-        ['page-break', 'Page Break', '{{page-break}}']
-    ].map(function (x) { return { id: 'insert-sc-' + x[0], name: x[0], label: x[1], markdown: x[2], shortcode: true }; });
+        ['figure', function () { return '{{figure:src="" alt="' + T('kit.sample.altText') + '" width=60%}}'; }],
+        ['columns', function () { return '{{columns}}\n' + placeholderText() + '\n\n{{column}}\n\n' + T('kit.sample.secondColumn') + '\n{{/columns}}'; }],
+        ['tip', boxed('tip', 'kit.sample.title')],
+        ['note', boxed('note', 'kit.sample.title')],
+        ['info', boxed('info', 'kit.sample.title')],
+        ['warning', boxed('warning', 'kit.sample.title')],
+        ['expand', boxed('expand', 'kit.sample.expandTitle')],
+        ['video', null],
+        ['applet', null],
+        ['diagram', null],
+        ['code', null],
+        ['color', function () { return '{{color:accent}}' + T('kit.sample.colorWords') + '{{/color}}'; }],
+        ['toc', null],
+        ['status', null],
+        ['kbd', null],
+        ['glyph', null],
+        ['page', null],
+        ['anchor', null],
+        ['draft-note', boxed('draft-note')],
+        ['caption', boxed('caption')],
+        ['page-break', function () { return '{{page-break}}'; }]
+    ].map(function (x) { return { id: 'insert-sc-' + x[0], name: x[0], get label() { return T('kit.shortcode.' + camel(x[0])); }, get markdown() { return x[1] ? x[1]() : null; }, shortcode: true }; });
 
     /* The Markdown an insert item puts in: its example, or for a shortcode
        with a form, what its form is filled in with (null for Cancel). */
@@ -299,7 +318,7 @@
             var chosen = state.sliceDoc(sel.from, sel.to);
             var owner = ctx.identity && ctx.identity();
             function currentLink() { return !(ctx.signal && ctx.signal.aborted) && (!ctx.identity || ctx.identity() === owner) && view.state.doc === state.doc && view.state.selection.eq(state.selection) && !(ctx.readOnly && ctx.readOnly()); }
-            askText('Link', 'Address', /^https?:\/\//.test(chosen) ? chosen : 'https://', { signal: ctx.signal, okLabel: 'Apply', validate: function () { return currentLink() ? null : 'The document or selection changed. Reopen this form.'; } }).then(function (href) {
+            askText(T('kit.dialog.link.title'), T('kit.dialog.link.address'), /^https?:\/\//.test(chosen) ? chosen : 'https://', { signal: ctx.signal, okLabel: T('kit.button.apply'), validate: function () { return currentLink() ? null : T('kit.notice.changedReopenForm'); } }).then(function (href) {
                 if (!href || !currentLink()) { return; }
                 var label = chosen && !/^https?:\/\//.test(chosen) ? chosen : href;
                 var md = '[' + label + '](' + href + ')';
@@ -359,7 +378,7 @@
     /* === Where a format goes ============================================ */
 
     function apply(name, ctx) {
-        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say('This is read-only, so it cannot be changed.', true); } return; }
+        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say(T('kit.notice.readOnlyChange'), true); } return; }
         var page = ctx.page && ctx.page();
         if (name === 'color' || name === 'class') return formatDialog(name, ctx, !!(page && ctx.onPage()));
         if (page && ctx.onPage()) {
@@ -414,16 +433,16 @@
     async function formatDialog(name, ctx, rich) {
         var owner = ctx.identity && ctx.identity(), page = rich && ctx.page(), view = !rich && ctx.text();
         var target = rich ? page.formatSelection(name) : await sourceFormatTarget(view, name);
-        if (!target) { if (ctx.say) ctx.say('Select text in an editable paragraph. Complex Markdown can be formatted in Visual view or edited directly in Text view.', true); return; }
+        if (!target) { if (ctx.say) ctx.say(T('kit.notice.selectTextToFormat'), true); return; }
         function current() { return !(ctx.signal && ctx.signal.aborted) && (!ctx.identity || owner === ctx.identity()) && !(ctx.readOnly && ctx.readOnly()) && (rich ? ctx.page() === page && ctx.onPage() : ctx.text() === view) && target.current(); }
         if (ctx.prepareFormats) await ctx.prepareFormats();
-        if (!current()) {if(ctx.say)ctx.say('The document or selection changed. Reopen formatting for the intended text.',true);return;}
+        if (!current()) {if(ctx.say)ctx.say(T('kit.notice.changedReopenFormatting'),true);return;}
         var options = { value: target.value, mixed: target.mixed, sample: target.text, empty: target.empty, current: current, signal: ctx.signal, scope: ctx.styleScope ? ctx.styleScope() : '' };
         var answer = name === 'class' ? await askClass(ctx.classes ? ctx.classes() : [], options) : await askColour(options);
         if (answer != null && current()) target.apply(answer);
     }
     function insertItem(item, ctx) {
-        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say('This is read-only, so nothing can be added to it.', true); } return; }
+        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say(T('kit.notice.readOnlyAdd'), true); } return; }
         var owner = ctx.identity && ctx.identity(), originalPage = ctx.page && ctx.page(), rich = originalPage && ctx.onPage();
         var bookmark = rich && originalPage.clipboardSelection(), originalView = !rich && ctx.text && ctx.text();
         var state = originalView && originalView.state;
@@ -431,7 +450,7 @@
             if (!md) { return; }
             var valid = !(ctx.signal && ctx.signal.aborted) && (!ctx.identity || ctx.identity() === owner) && !(ctx.readOnly && ctx.readOnly());
             valid = valid && (rich ? ctx.page() === originalPage && ctx.onPage() && bookmark && bookmark.current() : ctx.text() === originalView && (!state || originalView.state.doc === state.doc && originalView.state.selection.eq(state.selection)));
-            if (!valid) { if (ctx.say) ctx.say('The document or selection changed. Insert again at the intended location.',true); return; }
+            if (!valid) { if (ctx.say) ctx.say(T('kit.notice.changedInsertAgain'),true); return; }
             var page = ctx.page && ctx.page();
             if (page && ctx.onPage()) {
                 if (!item.shortcode && !item.name) { page.run(item.id); }
@@ -454,7 +473,7 @@
         FORMATS.forEach(function (f) {
             out.push({ id: f[0], label: f[1], glyph: f[2], shortcut: window.yavcUtil.shortcut(f[3]), run: function () { apply(f[0], ctx); }, glyphOnly: f[0] !== 'link' && f[0] !== 'color', checked: f[0] === 'quote' ? function () { return quoteState(ctx); } : undefined });
         });
-        out.push({ id: 'style', label: 'Paragraph Style', glyph: 'paragraph',
+        out.push({ id: 'style', label: T('kit.command.paragraphStyle'), glyph: 'paragraph',
             current: function () { var s = ctx.blockStyle ? ctx.blockStyle() : null, f = STYLES.find(function (x) { return x[0] === s; }); return f ? f[1] : null; },
             items: STYLES.map(function (st) { return { id: st[0], label: st[1], shortcut: window.yavcUtil.shortcut(st[2]), choice: 'md-style', value: st[0], checked: function () { return ctx.blockStyle ? ctx.blockStyle() === st[0] : false; }, run: function () { apply(st[0], ctx); } }; }) });
         var items = INSERTS.map(function (i) { return { id: i.id, label: i.label, run: function () { insertItem(i, ctx); } }; });
@@ -464,7 +483,7 @@
             if (i === '-') { items.push('-'); return; }
             items.push({ id: i.id, label: i.label, run: function () { if (i.run) { i.run(); } else { insertItem(i, ctx); } } });
         });
-        out.push({ id: 'insert', label: 'Other', glyph: 'more', items: items });
+        out.push({ id: 'insert', label: T('kit.command.other'), glyph: 'more', items: items });
         out.push(tableCommand(ctx));
         out.push(boxCommand(ctx));
         return out;
@@ -476,10 +495,11 @@
        text (DESIGN.md, decision 112), which the page goes on editing.
        opts (hidden, disabled) apply to the command and every row, as
        boxCommand's do. */
+    /* Each row's words are the catalog's kit.table.op.<name> with the dashes made camel case. */
     var TABLE_OPS = [
-        ['row-above', 'Insert Row Above'], ['row-below', 'Insert Row Below'], ['column-before', 'Insert Column Before'], ['column-after', 'Insert Column After'],
-        ['delete-row', 'Delete Row'], ['delete-column', 'Delete Column'], ['delete-table', 'Delete Table'], '-',
-        ['merge-cells', 'Merge Cells'], ['split-cell', 'Split Cell'], ['heading-row', 'Heading Row'], ['heading-column', 'Heading Column'], ['heading-cell', 'Heading Cell']
+        'row-above', 'row-below', 'column-before', 'column-after',
+        'delete-row', 'delete-column', 'delete-table', '-',
+        'merge-cells', 'split-cell', 'heading-row', 'heading-column', 'heading-cell'
     ];
     /* The colour of the selected cells, asked in the colour dialog; an
        empty answer takes the colour away. */
@@ -493,24 +513,24 @@
            plain dialog would turn the table into an HTML one, so the
            command says so and changes nothing. */
         if (held && !(service && typeof service.form === 'function' && typeof service.build === 'function')) {
-            if (pictures && pictures.say) { pictures.say('The application gave no form for a cell color, so nothing was changed.', true); }
+            if (pictures && pictures.say) { pictures.say(T('kit.notice.noCellColorForm'), true); }
             return Promise.resolve();
         }
         if (held) {
             var asked = held.source || held.example || '{{' + held.name + '}}';
             return hostCall(new Map(), function (signal) { return service.form(asked, hostContext(pictures, signal)); }, pictures).then(function (form) {
                 if (!held.current()) { return; }
-                if (!form) { if (pictures.say) { pictures.say('The application gave no form for a cell color, so nothing was changed.', true); } return; }
+                if (!form) { if (pictures.say) { pictures.say(T('kit.notice.noCellColorForm'), true); } return; }
                 return askHostShortcode(form, pictures, { existing: !!held.source }).then(function (source) {
                     if (source == null || !held.current()) { return; }
-                    return held.set(String(source).trim()).then(function (done) { if (!done && source && pictures.say) { pictures.say('The cell color could not be written to this table.', true); } });
+                    return held.set(String(source).trim()).then(function (done) { if (!done && source && pictures.say) { pictures.say(T('kit.notice.cellColorNotWritten'), true); } });
                 });
             });
         }
         var current = page.marks().cellColour || '';
-        return window.yavcDialog.askText('Cell Color', 'Background Color', current, {
-            placeholder: '#DEEBFF', help: 'A CSS color for the background of the selected cells. Leave it empty to take the color away.', okLabel: 'Apply',
-            validate: function (v) { v = String(v || '').trim(); return !v || (v.length <= 64 && /^[#()%.,\/\sA-Za-z0-9-]+$/.test(v) && CSS.supports('background-color', v)) ? null : 'That is not a color the browser knows.'; }
+        return window.yavcDialog.askText(T('kit.dialog.cellColor.title'), T('kit.dialog.cellColor.label'), current, {
+            placeholder: '#DEEBFF', help: T('kit.dialog.cellColor.help'), okLabel: T('kit.button.apply'),
+            validate: function (v) { v = String(v || '').trim(); return !v || (v.length <= 64 && /^[#()%.,\/\sA-Za-z0-9-]+$/.test(v) && CSS.supports('background-color', v)) ? null : T('kit.dialog.cellColor.invalid'); }
         }).then(function (v) {
             if (v == null) { return; }
             page.run('cell-colour', String(v).trim());
@@ -533,20 +553,20 @@
             }
             return r;
         }
-        var items = [row({ id: 'table-new', label: 'Insert Table', run: function () { insertItem(newTable, ctx); } }, false)];
+        var items = [row({ id: 'table-new', label: T('kit.table.insert'), run: function () { insertItem(newTable, ctx); } }, false)];
         TABLE_OPS.forEach(function (t) {
             if (t === '-') { items.push('-'); return; }
-            items.push(row({ id: 'table-' + t[0], label: t[1], op: t[0], run: function () { var p = pageHere(); if (p) { p.run(t[0]); } } }, true));
+            items.push(row({ id: 'table-' + t, label: T('kit.table.op.' + camel(t)), op: t, run: function () { var p = pageHere(); if (p) { p.run(t); } } }, true));
         });
-        items.push(row({ id: 'table-cell-colour', label: 'Cell Color…', op: 'cell-colour', run: function () { var p = pageHere(); if (p) { var host = ctx.pictures ? ctx.pictures() : null; Promise.resolve().then(function () { return askCellColour(p, host); }).catch(refusalNotice(ctx.say || host && host.say)); } } }, true));
+        items.push(row({ id: 'table-cell-colour', label: T('kit.table.cellColor'), op: 'cell-colour', run: function () { var p = pageHere(); if (p) { var host = ctx.pictures ? ctx.pictures() : null; Promise.resolve().then(function () { return askCellColour(p, host); }).catch(refusalNotice(ctx.say || host && host.say)); } } }, true));
         items.push('-');
-        [['default', 'Default Alignment'], ['left', 'Align Column Left'], ['center', 'Center Column'], ['right', 'Align Column Right']].forEach(function (option) {
-            var value = option[0] === 'default' ? '' : option[0];
-            items.push(row({ id: 'table-align-' + option[0], label: option[1], op: 'align-' + option[0],
+        ['default', 'left', 'center', 'right'].forEach(function (option) {
+            var value = option === 'default' ? '' : option;
+            items.push(row({ id: 'table-align-' + option, label: T('kit.table.align.' + option), op: 'align-' + option,
                 checked: function () { var p = pageHere(); return !!p && p.marks().columnAlign === value; },
-                run: function () { var p = pageHere(); if (p) { p.run('align-' + option[0]); } } }, true));
+                run: function () { var p = pageHere(); if (p) { p.run('align-' + option); } } }, true));
         });
-        return Object.assign({ id: 'table', label: 'Table', glyph: 'table', items: items }, opts || {});
+        return Object.assign({ id: 'table', label: T('kit.command.table'), glyph: 'table', items: items }, opts || {});
     }
 
     /* The words in a document's text, for the status bar. The front matter,
@@ -576,22 +596,22 @@
        a container shortcode (docs/page-view-design.md). On the page the
        selected blocks go into the box; in the text the selected lines go
        between its opening and closing lines. */
-    var BOXES = [['tip', 'Tip'], ['note', 'Note'], ['info', 'Information Notice'], ['warning', 'Warning'], ['expand', 'Expand'], ['draft-note', 'Note to Self'], ['columns', 'Columns']];
+    var BOXES = ['tip', 'note', 'info', 'warning', 'expand', 'draft-note', 'columns'].map(function (name) { return lazyAt([name, null], 1, 'kit.box.' + camel(name)); });
     function boxCommand(ctx, opts, extra) {
         var list = BOXES.concat(extra || []);
-        return Object.assign({ id: 'box', label: 'Box', glyph: 'square',
+        return Object.assign({ id: 'box', label: T('kit.command.box'), glyph: 'square',
             items: list.map(function (b) { return Object.assign({ id: 'box-' + b[0], label: b[1], run: function () { wrapBox(b[0], ctx); } }, opts || {}); }) }, opts || {});
     }
     function wrapBox(name, ctx) {
-        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say('This is read-only, so it cannot be changed.', true); } return; }
+        if (ctx.readOnly && ctx.readOnly()) { if (ctx.say) { ctx.say(T('kit.notice.readOnlyChange'), true); } return; }
         var page = ctx.page && ctx.page();
         if (page && ctx.onPage() && page.wrap) { page.wrap(name); return; }
         var view = ctx.text && ctx.text();
         if (!view) { return; }
         var st = view.state, sel = st.selection.main, first = st.doc.lineAt(sel.from), last = st.doc.lineAt(sel.to);
         var text = st.sliceDoc(first.from, last.to);
-        if (!text.trim()) { text = PLACEHOLDER; }
-        var open = '{{' + name + '}}\n', close = name === 'columns' ? '\n\n{{column}}\n\n' + PLACEHOLDER + '\n{{/columns}}' : '\n{{/' + name + '}}';
+        if (!text.trim()) { text = placeholderText(); }
+        var open = '{{' + name + '}}\n', close = name === 'columns' ? '\n\n{{column}}\n\n' + placeholderText() + '\n{{/columns}}' : '\n{{/' + name + '}}';
         view.dispatch({ changes: { from: first.from, to: last.to, insert: open + text + close }, selection: { anchor: first.from + open.length, head: first.from + open.length + text.length }, userEvent: 'input' });
         view.focus();
     }
@@ -628,17 +648,17 @@
                 if (name === 'select-all') { t.select(); ctx.changed(); return; }
                 if (name === 'paste') {
                     var data = await window.yavcUtil.clipboard.read(ctx.rich());
-                    if (!t.current() || ctx.readOnly()) throw new Error('The document or selection changed. Paste again.');
+                    if (!t.current() || ctx.readOnly()) throw new Error(T('kit.notice.changedPasteAgain'));
                     if (!data.text && !data.html) return;
                     await t.paste(data);
                 } else {
                     if (t.empty) return;
-                    if (t.text.length > 262144 || (t.html || '').length > 1048576) throw new Error('The selected content is too large to copy.');
+                    if (t.text.length > 262144 || (t.html || '').length > 1048576) throw new Error(T('kit.notice.tooLargeToCopy'));
                     await window.yavcUtil.clipboard.write(t);
-                    if (name === 'cut') { if (!t.current() || ctx.readOnly()) throw new Error('The document or selection changed. The text was copied but was not removed.'); t.remove(); }
+                    if (name === 'cut') { if (!t.current() || ctx.readOnly()) throw new Error(T('kit.notice.changedCopiedNotRemoved')); t.remove(); }
                 }
                 ctx.changed();
-            } catch (err) { if (ctx.alive()) ctx.say((err && err.name === 'NotAllowedError' ? 'Clipboard access was denied. Use the keyboard shortcut or allow clipboard access in the browser.' : err.message || String(err)), true); }
+            } catch (err) { if (ctx.alive()) ctx.say((err && err.name === 'NotAllowedError' ? T('kit.notice.clipboardDenied') : err.message || String(err)), true); }
         }
         function available(name) {
             if (!ctx.alive() || (name !== 'copy' && name !== 'select-all' && ctx.readOnly())) return false;
@@ -680,8 +700,8 @@
             } catch (err) { if (ctx.alive()) ctx.say(err.message || String(err), true); }
         }
         return { clipboard: clipboard, available: available, history: history, canHistory: canHistory,
-            commands: function () { return [['cut', 'Cut', 'Mod-x'], ['copy', 'Copy', 'Mod-c'], ['paste', 'Paste', 'Mod-v'], ['select-all', 'Select All', 'Mod-a']].map(function (item) {
-                return { id: item[0], label: item[1], glyph: item[0] === 'copy' ? 'copy' : undefined, shortcut: window.yavcUtil.shortcut(item[2]), bind: false,
+            commands: function () { return [['cut', 'cut', 'Mod-x'], ['copy', 'copy', 'Mod-c'], ['paste', 'paste', 'Mod-v'], ['select-all', 'selectAll', 'Mod-a']].map(function (item) {
+                return { id: item[0], label: T('kit.edit.' + item[1]), glyph: item[0] === 'copy' ? 'copy' : undefined, shortcut: window.yavcUtil.shortcut(item[2]), bind: false,
                     disabled: function () { return !available(item[0]); }, run: function () { return clipboard(item[0]); } };
             }); } };
     }
@@ -736,14 +756,15 @@
                 '<input class="form-input" id="' + id + '" data-key="' + esc(f.key) + '" value="' + esc(f.value || '') + '" autocomplete="off"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>' +
                 (f.help ? '<p class="form-help">' + esc(f.help) + '</p>' : '') + '</div>';
         }).join('');
-        return dialog(title, html, [{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: okLabel || 'OK', primary: true }]).then(function (r) {
+        return dialog(title, html, [{ id: 'cancel', label: T('kit.button.cancel') }, { id: 'ok', label: okLabel || T('kit.button.ok'), primary: true }]).then(function (r) {
             if (r.value !== 'ok') { return null; }
             var out = {};
             r.body.querySelectorAll('[data-key]').forEach(function (i) { out[i.getAttribute('data-key')] = i.value.trim(); });
             return out;
         });
     }
-    var SWATCHES = [['ink', 'Text'], ['muted', 'Muted'], ['accent', 'Accent'], ['danger', 'Danger'], ['warn', 'Warning'], ['positive', 'Positive']];
+    /* Each swatch's words in the colour dialog are the catalog's kit.swatch.<id>. */
+    var SWATCHES = ['ink', 'muted', 'accent', 'danger', 'warn', 'positive'];
     function swatchCSS(name) {
         return { ink: 'var(--text)', muted: 'var(--text-muted)', accent: 'var(--accent)', danger: 'var(--danger)', warn: 'var(--warn)', positive: 'var(--positive)' }[name] || name;
     }
@@ -751,7 +772,7 @@
         return fields.map(function (f, k) {
             var id = f.id || ('md-col-' + dlgCount + '-' + k), v = f.value || '';
             return '<div class="form-group md-colour-row"><label class="form-label" for="' + id + '">' + esc(f.label) + '</label>' +
-                '<div class="md-colour-pair"><input type="color" class="md-colour-pick" aria-label="' + esc(f.label) + ' Picker" data-for="' + id + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(v) ? v : (f.fallback || '#000000')) + '">' +
+                '<div class="md-colour-pair"><input type="color" class="md-colour-pick" aria-label="' + esc(T('kit.picker.ariaLabel', { label: f.label })) + '" data-for="' + id + '" value="' + esc(/^#[0-9a-f]{6}$/i.test(v) ? v : (f.fallback || '#000000')) + '">' +
                 '<input class="form-input" id="' + id + '" data-key="' + esc(f.key) + '" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '" autocomplete="off" spellcheck="false"' + (f.help ? ' aria-describedby="' + id + '-help"' : '') + '></div>' +
                 (f.help ? '<p class="form-help" id="' + id + '-help">' + esc(f.help) + '</p>' : '') + '</div>';
         }).join('');
@@ -766,8 +787,8 @@
     /* The colour for some words: a swatch, or anything typed; '' takes the
        colour off; null is Cancel. */
     function formatPreview(opts) {
-        return '<p class="form-help">' + esc(opts.empty ? 'Applies to the next words you type.' : 'Applies to the selected text.') + (opts.mixed ? ' The selection has mixed values.' : '') + '</p>' +
-            '<div class="md-format-preview-boundary"><div class="doc-page deck-body md-format-preview" data-format-preview><p><span data-format-sample>' + esc((opts.sample || 'Sample text').slice(0, 240)) + '</span></p></div></div>';
+        return '<p class="form-help">' + esc(T('kit.preview.' + (opts.empty ? 'next' : 'selected') + (opts.mixed ? 'Mixed' : ''))) + '</p>' +
+            '<div class="md-format-preview-boundary"><div class="doc-page deck-body md-format-preview" data-format-preview><p><span data-format-sample>' + esc((opts.sample || T('kit.preview.sample')).slice(0, 240)) + '</span></p></div></div>';
     }
     function preparePreview(api, opts) {
         if (opts.scope) api.body.querySelector('[data-format-preview]').setAttribute('data-md-style', opts.scope);
@@ -779,13 +800,13 @@
     }
     async function askColour(opts) {
         opts = opts || {}; await styles();
-        var value = opts.value || '', preset = SWATCHES.some(function (s) { return s[0] === value; }), id = 'md-format-' + (++dlgCount);
+        var value = opts.value || '', preset = SWATCHES.some(function (s) { return s === value; }), id = 'md-format-' + (++dlgCount);
         var initial = opts.mixed ? '@mixed' : !value ? '' : preset ? value : '@custom';
-        var body = formatPreview(opts) + '<div class="form-group"><label class="form-label" for="' + id + '">Text Color</label><span class="form-select-wrap"><select class="form-select" id="' + id + '" data-format-choice>' +
-            (opts.mixed ? '<option value="@mixed">Mixed colors (unchanged)</option>' : '') + '<option value="">Automatic (remove explicit color)</option>' +
-            SWATCHES.map(function (s) { return '<option value="' + s[0] + '">Theme ' + s[1] + '</option>'; }).join('') + '<option value="@custom">Custom Color</option></select></span></div>' +
-            '<div data-format-custom>' + pickerRows([{ key: 'custom', label: 'Custom Color', value: preset ? '' : value, fallback: '#000000', placeholder: '#336699 or a CSS color name' }]) + '</div><p class="form-error" data-format-error role="alert" hidden></p>';
-        return ownForm({ title: 'Text Color', body: body, okLabel: 'Apply', signal: opts.signal, current: opts.current, setup: function (api) {
+        var body = formatPreview(opts) + '<div class="form-group"><label class="form-label" for="' + id + '">' + esc(T('kit.dialog.textColor.title')) + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '" data-format-choice>' +
+            (opts.mixed ? '<option value="@mixed">' + esc(T('kit.dialog.textColor.mixed')) + '</option>' : '') + '<option value="">' + esc(T('kit.dialog.textColor.automatic')) + '</option>' +
+            SWATCHES.map(function (s) { return '<option value="' + s + '">' + esc(T('kit.swatch.' + s)) + '</option>'; }).join('') + '<option value="@custom">' + esc(T('kit.dialog.textColor.custom')) + '</option></select></span></div>' +
+            '<div data-format-custom>' + pickerRows([{ key: 'custom', label: T('kit.dialog.textColor.custom'), value: preset ? '' : value, fallback: '#000000', placeholder: T('kit.dialog.textColor.customPlaceholder') }]) + '</div><p class="form-error" data-format-error role="alert" hidden></p>';
+        return ownForm({ title: T('kit.dialog.textColor.title'), body: body, okLabel: T('kit.button.apply'), signal: opts.signal, current: opts.current, setup: function (api) {
             var choice = api.body.querySelector('[data-format-choice]'), input = api.body.querySelector('[data-key="custom"]'); choice.value = initial;
             preparePreview(api, opts); wirePickers(api.body);
             function refresh() { api.body.querySelector('[data-format-custom]').hidden = choice.value !== '@custom'; var color = choice.value === '@custom' ? input.value.trim() : choice.value; api.body.querySelector('[data-format-sample]').style.color = color.charAt(0) === '@' ? '' : swatchCSS(color); }
@@ -795,7 +816,7 @@
             if (value === '@mixed') return null;
             if (value === '@custom') {
                 value = api.body.querySelector('[data-key="custom"]').value.trim();
-                if (!value || /[{};\r\n]/.test(value) || !CSS.supports('color', value)) { formatError(api,api.body.querySelector('[data-key="custom"]'),'Choose a valid color or select Automatic.'); return undefined; }
+                if (!value || /[{};\r\n]/.test(value) || !CSS.supports('color', value)) { formatError(api,api.body.querySelector('[data-key="custom"]'),T('kit.dialog.textColor.invalid')); return undefined; }
             }
             return value;
         } });
@@ -806,12 +827,12 @@
         opts = opts || {}; await styles();
         var blockClasses = ['center', 'right', 'justify', 'indent', 'no-break'];
         var own = Array.from(new Set((names || []).filter(function (name) { return /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(name) && !blockClasses.includes(name); }))).sort();
-        var choices = [['', 'No Text Style'], ['small', 'Smaller Text'], ['lead', 'Larger Text']].concat(own.filter(function (name) { return name !== 'small' && name !== 'lead'; }).map(function (name) { return [name, name]; }));
+        var choices = [['', T('kit.dialog.textStyle.none')], ['small', T('kit.dialog.textStyle.smaller')], ['lead', T('kit.dialog.textStyle.larger')]].concat(own.filter(function (name) { return name !== 'small' && name !== 'lead'; }).map(function (name) { return [name, name]; }));
         var value = opts.value || '', initial = opts.mixed ? '@mixed' : choices.some(function (c) { return c[0] === value; }) ? value : '@custom', id = 'md-format-' + (++dlgCount);
-        var body = formatPreview(opts) + '<div class="form-group"><label class="form-label" for="' + id + '">Text Style</label><span class="form-select-wrap"><select class="form-select" id="' + id + '" data-format-choice>' +
-            (opts.mixed ? '<option value="@mixed">Mixed styles (unchanged)</option>' : '') + choices.map(function (choice) { return '<option value="' + esc(choice[0]) + '">' + esc(choice[1]) + '</option>'; }).join('') + '<option value="@custom">Custom CSS Class</option></select></span><p class="form-help">Styles available for this text are listed here. Paragraph layout is separate.</p></div>' +
-            '<div class="form-group" data-format-custom><label class="form-label" for="' + id + '-custom">CSS Class Name</label><input class="form-input" id="' + id + '-custom" data-format-class autocomplete="off" spellcheck="false" value="' + esc(value) + '"><p class="form-help">Use one class defined in the active stylesheet.</p></div><p class="form-error" data-format-error role="alert" hidden></p>';
-        return ownForm({ title: 'Text Style', body: body, okLabel: 'Apply', signal: opts.signal, current: opts.current, setup: function (api) {
+        var body = formatPreview(opts) + '<div class="form-group"><label class="form-label" for="' + id + '">' + esc(T('kit.dialog.textStyle.title')) + '</label><span class="form-select-wrap"><select class="form-select" id="' + id + '" data-format-choice>' +
+            (opts.mixed ? '<option value="@mixed">' + esc(T('kit.dialog.textStyle.mixed')) + '</option>' : '') + choices.map(function (choice) { return '<option value="' + esc(choice[0]) + '">' + esc(choice[1]) + '</option>'; }).join('') + '<option value="@custom">' + esc(T('kit.dialog.textStyle.custom')) + '</option></select></span><p class="form-help">' + esc(T('kit.dialog.textStyle.help')) + '</p></div>' +
+            '<div class="form-group" data-format-custom><label class="form-label" for="' + id + '-custom">' + esc(T('kit.dialog.textStyle.className')) + '</label><input class="form-input" id="' + id + '-custom" data-format-class autocomplete="off" spellcheck="false" value="' + esc(value) + '"><p class="form-help">' + esc(T('kit.dialog.textStyle.classHelp')) + '</p></div><p class="form-error" data-format-error role="alert" hidden></p>';
+        return ownForm({ title: T('kit.dialog.textStyle.title'), body: body, okLabel: T('kit.button.apply'), signal: opts.signal, current: opts.current, setup: function (api) {
             var choice = api.body.querySelector('[data-format-choice]'); choice.value = initial; preparePreview(api, opts);
             function refresh() { api.body.querySelector('[data-format-custom]').hidden = choice.value !== '@custom'; var name = choice.value === '@custom' ? api.body.querySelector('[data-format-class]').value.trim() : choice.value; api.body.querySelector('[data-format-sample]').className = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(name) ? name : ''; }
             api.body.addEventListener('input', refresh); api.body.addEventListener('change', refresh); refresh();
@@ -819,7 +840,7 @@
             var value = api.body.querySelector('[data-format-choice]').value;
             if (value === '@mixed') return null;
             if (value === '@custom') value = api.body.querySelector('[data-format-class]').value.trim();
-            if (value && (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(value) || blockClasses.includes(value))) { formatError(api,api.body.querySelector('[data-format-class]'),'Use one text-style class name. Alignment, indentation and page layout classes cannot be applied to words.'); return undefined; }
+            if (value && (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(value) || blockClasses.includes(value))) { formatError(api,api.body.querySelector('[data-format-class]'),T('kit.dialog.textStyle.invalid')); return undefined; }
             return value;
         } });
     }
@@ -827,11 +848,11 @@
        placeholder }; resolves to the values by key, or null. */
     function askColours(title, fields, opts) {
         opts = opts || {};
-        return ownForm({ title: title, body: pickerRows(fields), signal: opts.signal, current: opts.current,okLabel:'Apply',
+        return ownForm({ title: title, body: pickerRows(fields), signal: opts.signal, current: opts.current,okLabel:T('kit.button.apply'),
             setup: function (api) { wirePickers(api.body); }, submit: function (api) {
                 var out = {},bad=null;
                 api.body.querySelectorAll('[data-key]').forEach(function (i) {var value=i.value.trim();out[i.getAttribute('data-key')]=value;if(value && (/[{};\r\n]/.test(value) || !CSS.supports('color',swatchCSS(value))))bad=bad || i;});
-                if(bad){window.yavcUtil.notice(bad.closest('.form-group'),'Enter a CSS color or leave it empty for the theme default.',true);bad.focus();return undefined;}
+                if(bad){window.yavcUtil.notice(bad.closest('.form-group'),T('kit.dialog.colours.invalid'),true);bad.focus();return undefined;}
                 return out;
             } });
     }
@@ -849,7 +870,7 @@
         dlgCount++;
         return window.yavcDialog.open({
             title: o.title, className: 'md-editor-dialog ' + (o.className || ''), body: o.body, signal: o.signal,
-            buttons: (o.remove ? [{ id: 'remove', label: 'Remove', danger: true, submit: false }] : []).concat([{ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: o.okLabel || 'OK', primary: true }]),
+            buttons: (o.remove ? [{ id: 'remove', label: T('kit.button.remove'), danger: true, submit: false }] : []).concat([{ id: 'cancel', label: T('kit.button.cancel') }, { id: 'ok', label: o.okLabel || T('kit.button.ok'), primary: true }]),
             onOpen: function (a) {
                 api = a;api.dialog.querySelector('form').noValidate=true;
                 api.body.addEventListener('input',function (event) {api.body.querySelectorAll('[data-own-validation]').forEach(function (notice) {notice.hidden=true;});if(event.target.dataset.ownInvalid){event.target.removeAttribute('aria-invalid');delete event.target.dataset.ownInvalid;}});
@@ -857,7 +878,7 @@
             },
             check: function (v) {
                 if (v !== 'ok') { return null; }
-                if (o.current && !o.current()) { window.yavcUtil.notice(api.body, 'The document changed. Close and reopen this form.', true); return 'kept open'; }
+                if (o.current && !o.current()) { window.yavcUtil.notice(api.body, T('kit.notice.documentChangedReopen'), true); return 'kept open'; }
                 var invalid=Array.from(api.body.querySelectorAll('input,select,textarea')).find(function (input) {
                     if(input.matches(':disabled'))return false;
                     var group=input.closest('.form-group'),label=group && group.querySelector('label'),visible=label && label.control || input;
@@ -865,7 +886,7 @@
                 });
                 if(invalid) {
                     var group=invalid.closest('.form-group'),label=group && group.querySelector('label'),visible=label && label.control || invalid;
-                    var notice=window.yavcUtil.notice(group || invalid,invalid.validationMessage || 'Enter a valid value for '+(label?label.textContent:'this field')+'.',true);
+                    var notice=window.yavcUtil.notice(group || invalid,invalid.validationMessage || (label?T('kit.notice.enterValidValueFor',{field:label.textContent}):T('kit.notice.enterValidValue')),true);
                     if(invalid.type!=='number'){invalid.setAttribute('aria-invalid','true');invalid.dataset.ownInvalid='true';}
                     if(notice)notice.setAttribute('data-own-validation','');visible.focus();return 'kept open';
                 }
@@ -957,7 +978,7 @@
     // Forms compare source snapshots, so include pending rich edits both when
     // opening and when checking a form, before its host's delayed copy arrives.
     function formCurrent(host) {
-        if (host && host.flush && host.flush() === false) { var unfinished = new Error('Finish the current edit before opening this form.'); unfinished.refusal = true; throw unfinished; }
+        if (host && host.flush && host.flush() === false) { var unfinished = new Error(T('kit.notice.finishEditFirst')); unfinished.refusal = true; throw unfinished; }
         var owner = host && host.identity && host.identity(), source = host && host.text && host.text();
         return function () {
             return !host || !(host.signal && host.signal.aborted) && (!host.current || host.current()) &&
@@ -968,27 +989,27 @@
         var current = formCurrent(pictures);
         var f = existing ? parseFigure(existing) : null, id = 'md-fig-' + (dlgCount + 1) + '-', width = splitWidth(f ? f.width : '');
         var body = '<div class="md-figure-fields">' +
-            '<div class="form-group"><label class="form-label" for="' + id + 'src">Picture</label>' +
-            '<div class="yavc-path-field"><input class="form-input" id="' + id + 'src" data-key="src" data-file-path data-accept=".png,.jpg,.jpeg,.gif,.webp,.svg" value="' + esc(f ? f.src : '') + '" autocomplete="off" spellcheck="false" placeholder="cat.png, ~/Pictures/cat.png or https://…" required>' +
-            (pictures ? '<button type="button" class="btn" data-browse-for="' + id + 'src">' + window.yavcUtil.glyph('folder') + 'Browse…</button>' : '') + '</div>' +
-            '<p class="form-help">A picture beside the document, one in your home folder, one of the site\'s, or an address on the web.</p></div>' +
-            '<div class="form-group"><label class="form-label" for="' + id + 'alt">What It Shows</label>' +
+            '<div class="form-group"><label class="form-label" for="' + id + 'src">' + esc(T('kit.dialog.figure.picture')) + '</label>' +
+            '<div class="yavc-path-field"><input class="form-input" id="' + id + 'src" data-key="src" data-file-path data-accept=".png,.jpg,.jpeg,.gif,.webp,.svg" value="' + esc(f ? f.src : '') + '" autocomplete="off" spellcheck="false" placeholder="' + esc(T('kit.dialog.figure.srcPlaceholder')) + '" required>' +
+            (pictures ? '<button type="button" class="btn" data-browse-for="' + id + 'src">' + window.yavcUtil.glyph('folder') + esc(T('kit.button.browse')) + '</button>' : '') + '</div>' +
+            '<p class="form-help">' + esc(T('kit.dialog.figure.srcHelp')) + '</p></div>' +
+            '<div class="form-group"><label class="form-label" for="' + id + 'alt">' + esc(T('kit.dialog.figure.alt')) + '</label>' +
             '<input class="form-input" id="' + id + 'alt" data-key="alt" value="' + esc(f ? f.alt : '') + '" autocomplete="off">' +
-            '<p class="form-help">For someone who can\'t see it. Leave it empty for a picture that only decorates.</p></div>' +
-            '<div class="form-group"><label class="form-label" for="' + id + 'width">Largest Width</label>' +
-            '<div class="md-figure-width"><span class="number-field"><input class="form-input" type="number" id="' + id + 'width" data-key="width" value="' + esc(width.n) + '" min="1" step="1" placeholder="Column"></span>' +
-            '<span class="form-select-wrap"><select class="form-select" data-key="unit" aria-label="Unit of the Width">' + WIDTH_UNITS.map(function (u) { return '<option value="' + u + '"' + (u === width.u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></span></div>' +
-            '<p class="form-help">Of the column (%), or in px, rem, em or ch; empty takes the column\'s width.</p></div>' +
-            '<div class="form-group"><label class="form-label" for="' + id + 'caption">Caption</label>' +
+            '<p class="form-help">' + esc(T('kit.dialog.figure.altHelp')) + '</p></div>' +
+            '<div class="form-group"><label class="form-label" for="' + id + 'width">' + esc(T('kit.dialog.figure.width')) + '</label>' +
+            '<div class="md-figure-width"><span class="number-field"><input class="form-input" type="number" id="' + id + 'width" data-key="width" value="' + esc(width.n) + '" min="1" step="1" placeholder="' + esc(T('kit.dialog.figure.widthPlaceholder')) + '"></span>' +
+            '<span class="form-select-wrap"><select class="form-select" data-key="unit" aria-label="' + esc(T('kit.dialog.figure.unit')) + '">' + WIDTH_UNITS.map(function (u) { return '<option value="' + u + '"' + (u === width.u ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></span></div>' +
+            '<p class="form-help">' + esc(T('kit.dialog.figure.widthHelp')) + '</p></div>' +
+            '<div class="form-group"><label class="form-label" for="' + id + 'caption">' + esc(T('kit.dialog.figure.caption')) + '</label>' +
             '<input class="form-input" id="' + id + 'caption" data-key="caption" value="' + esc(f ? f.caption : '') + '" autocomplete="off">' +
-            '<p class="form-help">Under the picture, in Markdown.</p></div>' +
+            '<p class="form-help">' + esc(T('kit.dialog.figure.captionHelp')) + '</p></div>' +
             '<p class="form-error" data-role="error" hidden></p>' +
             '</div>';
         var dlg = null, errorLine = null;
         function field(k) { return dlg.querySelector('[data-key="' + k + '"]'); }
         function problem(text, focus) { errorLine.textContent = text; errorLine.hidden = false; if (focus) { focus.focus(); } }
         return ownForm({
-            title: f ? 'Change the Picture' : 'Insert a Picture', className: 'md-figure', body: body, remove: !!f, okLabel: f ? 'Change' : 'Insert', signal:pictures && pictures.signal,current:current,
+            title: f ? T('kit.dialog.figure.change') : T('kit.dialog.figure.insert'), className: 'md-figure', body: body, remove: !!f, okLabel: f ? T('kit.button.change') : T('kit.button.insert'), signal:pictures && pictures.signal,current:current,
             setup: function (api) {
                 dlg = api.dialog; errorLine = dlg.querySelector('[data-role="error"]');
                 window.yavcDialog.wirePaths(api,{signal:pictures && pictures.signal,current:current,base:pictures && pictures.dir ? pictures.dir() : null});
@@ -996,8 +1017,8 @@
             },
             submit: function () {
                 var src = field('src').value.trim(), number = field('width').value.trim(), unit = field('unit').value;
-                if (!src) { problem('The picture needs an address, such as cat.png or ~/Pictures/cat.png.', field('src')); return undefined; }
-                if (number && !(parseFloat(number) > 0)) { problem('The width is a number above zero, such as 80.', field('width')); return undefined; }
+                if (!src) { problem(T('kit.dialog.figure.needsAddress'), field('src')); return undefined; }
+                if (number && !(parseFloat(number) > 0)) { problem(T('kit.dialog.figure.badWidth'), field('width')); return undefined; }
                 return buildFigure({ src: src, alt: field('alt').value.trim(), width: number ? String(parseFloat(number)) + unit : '', caption: field('caption').value.trim() });
             }
         });
@@ -1027,7 +1048,7 @@
        label], or a function of the host giving a promise of one), min, max,
        browse (a picker for a file) }. */
     function plain(v) { return String(v == null ? '' : v).trim().replace(/[{}\n]/g, ''); }
-    var STATUS = [['green', 'Green, Done or Good'], ['blue', 'Blue, Information'], ['yellow', 'Yellow, a Warning'], ['red', 'Red, Failed or Blocked'], ['grey', 'Gray, Neutral']];
+    function statusOptions() { return ['green', 'blue', 'yellow', 'red', 'grey'].map(function (c) { return [c, T('kit.form.status.' + c)]; }); }
     function appletOptions() {
         var defs = window.pudlApplets && window.pudlApplets.definitions ? window.pudlApplets.definitions() : {};
         return Promise.resolve(Object.keys(defs).sort().map(function (k) { return [k, (defs[k] && defs[k].title) || k]; }));
@@ -1046,97 +1067,103 @@
         }).catch(function () { return null; });
     }
     var FORMS = {
-        video: { title: 'A Hosted Video', fields: [
-            { key: 'src', label: 'Link', placeholder: 'https://youtu.be/… or https://vimeo.com/…', help: 'The video\'s link from YouTube or Vimeo. YouTube plays without tracking until it is played.' },
-            { key: 'title', label: 'Title', help: 'What the video is, for someone who can\'t see it.' }],
+        video: { get fields() { return [
+            { key: 'src', label: T('kit.form.video.link'), placeholder: T('kit.form.video.linkPlaceholder'), help: T('kit.form.video.linkHelp') },
+            { key: 'title', label: T('kit.form.video.title'), help: T('kit.form.video.titleHelp') }]; },
             read: function (sc) {
                 var p = sc.positional, src = sc.named.src || (p.length > 1 && /^(youtube|vimeo)$/i.test(p[0]) ? p[0] + ' ' + p[1] : p[0] || '');
                 return { src: src, title: sc.named.title || '' };
             },
             write: function (v) {
                 var src = plain(v.src);
-                if (!src) { return { problem: 'The video needs its link.', field: 'src' }; }
+                if (!src) { return { problem: T('kit.form.video.needsLink'), field: 'src' }; }
                 return '{{video:' + src + (plain(v.title) ? ' title=' + quoteArg(plain(v.title)) : '') + '}}';
             } },
-        applet: { title: 'An Applet on the Page', fields: [
-            { key: 'name', label: 'Applet', kind: 'select', options: appletOptions },
-            { key: 'fit', label: 'Size', kind: 'select', options: [['flow', 'As Tall as It Needs'], ['fill', 'Fills the Space It Is Given']] },
-            { key: 'state', label: 'Starting State', help: 'Optional, as the applet understands it, such as a board for Conway\'s Game of Life.' }],
+        applet: { get fields() { return [
+            { key: 'name', label: T('kit.form.applet.applet'), kind: 'select', options: appletOptions },
+            { key: 'fit', label: T('kit.form.applet.size'), kind: 'select', options: [['flow', T('kit.form.applet.sizeFlow')], ['fill', T('kit.form.applet.sizeFill')]] },
+            { key: 'state', label: T('kit.form.applet.state'), help: T('kit.form.applet.stateHelp') }]; },
             read: function (sc) { return { name: sc.named.name || sc.positional[0] || '', fit: sc.named.fit || 'flow', state: sc.named.state || '' }; },
             write: function (v) {
                 var name = plain(v.name);
-                if (!/^[a-z][a-z0-9-]*$/.test(name)) { return { problem: 'Choose an applet.', field: 'name' }; }
+                if (!/^[a-z][a-z0-9-]*$/.test(name)) { return { problem: T('kit.form.applet.choose'), field: 'name' }; }
                 return '{{applet:' + name + ' fit=' + (v.fit === 'fill' ? 'fill' : 'flow') + (plain(v.state) ? ' state=' + quoteArg(plain(v.state)) : '') + '}}';
             } },
-        diagram: { title: 'A Diagram from a File', fields: [
-            {key:'src',label:'Diagram File',browse:true,maxBytes:2*1024*1024,accept:'.d2,.mmd,.mermaid,.canvas',placeholder:'~/diagrams/plan.canvas'},
-            {key:'alt',label:'Description'},
-            {key:'width',label:'Width (%)',kind:'number',min:1,max:100},
-            {key:'caption',label:'Caption'}],
+        diagram: { get fields() { return [
+            {key:'src',label:T('kit.form.diagram.file'),browse:true,maxBytes:2*1024*1024,accept:'.d2,.mmd,.mermaid,.canvas',placeholder:'~/diagrams/plan.canvas'},
+            {key:'alt',label:T('kit.form.diagram.description')},
+            {key:'width',label:T('kit.form.diagram.width'),kind:'number',min:1,max:100},
+            {key:'caption',label:T('kit.form.diagram.caption')}]; },
             read:function(sc){return {src:sc.named.src||sc.positional[0]||'',alt:sc.named.alt||'',width:(sc.named.width||'').replace(/%$/,''),caption:sc.named.caption||''};},
-            write:function(v){var src=plain(v.src);if(src.length>4096||!/\.(d2|mmd|mermaid|canvas)$/i.test(src)||/[:\\?#\u0000-\u001f\u007f]/.test(src)||src.startsWith('//')||src.startsWith('~')&&!src.startsWith('~/'))return {problem:'Choose a local D2, Mermaid or Canvas file.',field:'src'};
-                var width=plain(v.width);if(width&&(!/^\d+$/.test(width)||+width<1||+width>100))return {problem:'Use a whole percentage from 1 to 100.',field:'width'};
+            write:function(v){var src=plain(v.src);if(src.length>4096||!/\.(d2|mmd|mermaid|canvas)$/i.test(src)||/[:\\?#\u0000-\u001f\u007f]/.test(src)||src.startsWith('//')||src.startsWith('~')&&!src.startsWith('~/'))return {problem:T('kit.form.diagram.chooseFile'),field:'src'};
+                var width=plain(v.width);if(width&&(!/^\d+$/.test(width)||+width<1||+width>100))return {problem:T('kit.form.diagram.badWidth'),field:'width'};
                 return '{{diagram:'+quoteArg(src)+(plain(v.alt)?' alt='+quoteArg(plain(v.alt)):'')+(width?' width='+width+'%':'')+(plain(v.caption)?' caption='+quoteArg(plain(v.caption)):'')+'}}';}
         },
-        code: { title: 'A Code Listing from a File', fields: [
-            { key: 'src', label: 'File', placeholder: '~/code/example.js', browse: true, maxBytes: 256 * 1024, help: 'A file accepted by this host; the page shows it as it is when the page is read.' },
-            { key: 'lang', label: 'Language', placeholder: 'From the file name', help: 'Optional, such as javascript or go, for syntax coloring.' }],
+        code: { get fields() { return [
+            { key: 'src', label: T('kit.form.code.file'), placeholder: '~/code/example.js', browse: true, maxBytes: 256 * 1024, help: T('kit.form.code.fileHelp') },
+            { key: 'lang', label: T('kit.form.code.language'), placeholder: T('kit.form.code.languagePlaceholder'), help: T('kit.form.code.languageHelp') }]; },
             read: function (sc) { return { src: sc.named.src || sc.positional[0] || '', lang: sc.named.lang || '' }; },
             write: function (v) {
                 var src = plain(v.src);
-                if (!/^(~\/|\/(?!\/))/.test(src) || src.indexOf('..') >= 0) { return { problem: 'The file is a path from / or under ~, such as ~/bin/hello.', field: 'src' }; }
+                if (!/^(~\/|\/(?!\/))/.test(src) || src.indexOf('..') >= 0) { return { problem: T('kit.form.code.badPath'), field: 'src' }; }
                 return '{{code:' + quoteArg(src) + (plain(v.lang) ? ' lang=' + quoteArg(plain(v.lang)) : '') + '}}';
             } },
-        toc: { title: 'Contents', fields: [
-            { key: 'min', label: 'From Heading Level', kind: 'number', min: 1, max: 6 },
-            { key: 'max', label: 'To Heading Level', kind: 'number', min: 1, max: 6, help: 'The contents list the headings from the one level to the other, linked.' }],
+        toc: { get fields() { return [
+            { key: 'min', label: T('kit.form.toc.from'), kind: 'number', min: 1, max: 6 },
+            { key: 'max', label: T('kit.form.toc.to'), kind: 'number', min: 1, max: 6, help: T('kit.form.toc.help') }]; },
             read: function (sc) { return { min: sc.named.min || '2', max: sc.named.max || '3' }; },
             write: function (v) {
                 var a = parseInt(v.min, 10) || 2, b = parseInt(v.max, 10) || 3;
-                if (b < a) { return { problem: 'The last level is at or below the first.', field: 'max' }; }
+                if (b < a) { return { problem: T('kit.form.toc.badRange'), field: 'max' }; }
                 return a === 2 && b === 3 ? '{{toc}}' : '{{toc:min=' + a + ' max=' + b + '}}';
             } },
-        status: { title: 'A Status Label', inline: true, fields: [
-            { key: 'colour', label: 'Color', kind: 'select', options: STATUS },
-            { key: 'label', label: 'Label', placeholder: 'Done' }],
+        status: { inline: true, get fields() { return [
+            { key: 'colour', label: T('kit.form.status.color'), kind: 'select', options: statusOptions() },
+            { key: 'label', label: T('kit.form.status.label'), placeholder: T('kit.form.status.labelPlaceholder') }]; },
             read: function (sc) { var c = (sc.positional[0] || 'green').toLowerCase(); return { colour: c === 'gray' ? 'grey' : c === 'amber' ? 'yellow' : c, label: sc.args.slice((sc.positional[0] || '').length).trim() }; },
             write: function (v) {
                 var label = plain(v.label);
-                if (!label) { return { problem: 'The label needs some words.', field: 'label' }; }
+                if (!label) { return { problem: T('kit.form.status.needsWords'), field: 'label' }; }
                 return '{{status:' + (v.colour || 'green') + ' ' + label + '}}';
             } },
-        kbd: { title: 'Keys', inline: true, fields: [
-            { key: 'keys', label: 'Keys', placeholder: 'Ctrl+Shift+P', help: 'The keys to press together, joined by +.' }],
+        kbd: { inline: true, get fields() { return [
+            { key: 'keys', label: T('kit.form.kbd.keys'), placeholder: 'Ctrl+Shift+P', help: T('kit.form.kbd.help') }]; },
             read: function (sc) { return { keys: sc.args }; },
             write: function (v) {
                 var keys = plain(v.keys);
-                if (!keys) { return { problem: 'Name the keys, such as Ctrl+C.', field: 'keys' }; }
+                if (!keys) { return { problem: T('kit.form.kbd.needsKeys'), field: 'keys' }; }
                 return '{{kbd:' + keys + '}}';
             } },
-        glyph: { title: 'A Glyph', inline: true, fields: [
-            { key: 'name', label: 'Glyph', kind: 'glyph', options: glyphOptions, help: 'Choose a symbol. Each preview is shown beside its name.' }],
+        glyph: { inline: true, get fields() { return [
+            { key: 'name', label: T('kit.form.glyph.glyph'), kind: 'glyph', options: glyphOptions, help: T('kit.form.glyph.help') }]; },
             read: function (sc) { return { name: sc.named.name || sc.positional[0] || '' }; },
-            write: function (v) { return plain(v.name) ? '{{glyph:' + plain(v.name) + '}}' : { problem: 'Choose a glyph.', field: 'name' }; } },
-        page: { title: 'A Link to a Page', inline: true, fields: [
-            { key: 'slug', label: 'Page', kind: 'select', options: pageOptions, placeholder: 'about' },
-            { key: 'text', label: 'Text', help: 'The words of the link; the page\'s name if empty.' }],
+            write: function (v) { return plain(v.name) ? '{{glyph:' + plain(v.name) + '}}' : { problem: T('kit.form.glyph.choose'), field: 'name' }; } },
+        page: { inline: true, get fields() { return [
+            { key: 'slug', label: T('kit.form.page.page'), kind: 'select', options: pageOptions, placeholder: 'about' },
+            { key: 'text', label: T('kit.form.page.text'), help: T('kit.form.page.textHelp') }]; },
             read: function (sc) {
                 var slug = sc.named.slug || sc.positional[0] || '';
                 return { slug: slug, text: sc.named.text || (sc.positional.length > 1 ? sc.args.slice(slug.length).trim() : '') };
             },
             write: function (v) {
                 var slug = plain(v.slug);
-                if (!/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/.test(slug)) { return { problem: 'Choose a page.', field: 'slug' }; }
+                if (!/^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/.test(slug)) { return { problem: T('kit.form.page.choose'), field: 'slug' }; }
                 return '{{page:' + slug + (plain(v.text) ? ' text=' + quoteArg(plain(v.text)) : '') + '}}';
             } },
-        anchor: { title: 'An Anchor', inline: true, fields: [
-            { key: 'name', label: 'Name', placeholder: 'section-two', help: 'A link to #name goes here. Letters, digits, - and _, starting with a letter.' }],
+        anchor: { inline: true, get fields() { return [
+            { key: 'name', label: T('kit.form.anchor.name'), placeholder: 'section-two', help: T('kit.form.anchor.help') }]; },
             read: function (sc) { return { name: sc.named.name || sc.positional[0] || '' }; },
             write: function (v) {
                 var name = plain(v.name);
-                return /^[A-Za-z][A-Za-z0-9_-]*$/.test(name) ? '{{anchor:' + name + '}}' : { problem: 'An anchor\'s name is letters, digits, - and _, starting with a letter.', field: 'name' };
+                return /^[A-Za-z][A-Za-z0-9_-]*$/.test(name) ? '{{anchor:' + name + '}}' : { problem: T('kit.form.anchor.badName'), field: 'name' };
             } }
     };
+    /* The dialog's title: each form of the kit has its own two messages ("Insert a Glyph", "Change the Glyph"), since the article is the language's to place. A form a host supplies (macros.js) has a title of its own to put into the generic ones. */
+    function formTitle(name, form, existing) {
+        if (form === FORMS[name]) { return T('kit.form.' + name + (existing ? '.change' : '.insert')); }
+        var title = String(form.title || '');
+        return existing ? T('kit.form.changeGeneric', { title: title.replace(/^(A|An) /, 'the ') }) : T('kit.form.insertGeneric', { title: title.replace(/^(A|An) /, 'a ').replace(/^a a/, 'an a') });
+    }
     /* A shortcode's form: a promise of the shortcode to write, '' to take
        it out, or null for no change. existing is the shortcode being
        changed, or null for a new one. host is where files are, for Browse
@@ -1152,19 +1179,19 @@
         var body = '<div class="md-form-fields">' + form.fields.map(function (f) {
                 var fid = id + f.key, v = values[f.key] == null ? '' : values[f.key], help = f.help ? '<p class="form-help">' + esc(f.help) + '</p>' : '';
                 var control;
-                if (f.kind === 'glyph') { control = '<input type="hidden" data-key="' + f.key + '" value="' + esc(v) + '"><input type="search" class="form-input" id="' + fid + '" aria-label="Search Glyphs" aria-describedby="' + id + 'error" data-glyph-search placeholder="Filter by name"><div class="md-glyph-options" role="listbox" tabindex="0" aria-label="Glyphs" aria-describedby="' + id + 'error"><p data-glyph-loading>Loading glyphs…</p></div><p class="form-help" data-glyph-empty hidden>No matching glyphs.</p>'; }
-                else if (f.kind === 'select') { control = '<span class="form-select-wrap"><select class="form-select" id="' + fid + '" data-key="' + f.key + '" data-value="' + esc(v) + '"><option value="' + esc(v) + '">' + esc(v || 'Loading…') + '</option></select></span>'; }
+                if (f.kind === 'glyph') { control = '<input type="hidden" data-key="' + f.key + '" value="' + esc(v) + '"><input type="search" class="form-input" id="' + fid + '" aria-label="' + esc(T('kit.form.glyph.search')) + '" aria-describedby="' + id + 'error" data-glyph-search placeholder="' + esc(T('kit.form.glyph.filter')) + '"><div class="md-glyph-options" role="listbox" tabindex="0" aria-label="' + esc(T('kit.form.glyph.list')) + '" aria-describedby="' + id + 'error"><p data-glyph-loading>' + esc(T('kit.form.glyph.loading')) + '</p></div><p class="form-help" data-glyph-empty hidden>' + esc(T('kit.form.glyph.none')) + '</p>'; }
+                else if (f.kind === 'select') { control = '<span class="form-select-wrap"><select class="form-select" id="' + fid + '" data-key="' + f.key + '" data-value="' + esc(v) + '"><option value="' + esc(v) + '">' + esc(v || T('kit.form.loading')) + '</option></select></span>'; }
                 else if (f.kind === 'number') { control = '<span class="number-field"><input class="form-input" type="number" id="' + fid + '" data-key="' + f.key + '" value="' + esc(v) + '" min="' + f.min + '" max="' + f.max + '" step="1"></span>'; }
                 else { control = '<input class="form-input" id="' + fid + '" data-key="' + f.key + '" value="' + esc(v) + '" autocomplete="off" spellcheck="false"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>'; }
-                if (f.browse && host && host.site) { control = '<div class="yavc-path-field">' + control.replace('data-key=', 'data-file-path' + (f.accept ? ' data-accept="' + esc(f.accept) + '"' : '') + (f.maxBytes ? ' data-max-bytes="' + f.maxBytes + '"' : '') + ' data-key=') + '<button type="button" class="btn" data-browse-for="' + fid + '">' + window.yavcUtil.glyph('folder') + 'Browse…</button></div>'; }
+                if (f.browse && host && host.site) { control = '<div class="yavc-path-field">' + control.replace('data-key=', 'data-file-path' + (f.accept ? ' data-accept="' + esc(f.accept) + '"' : '') + (f.maxBytes ? ' data-max-bytes="' + f.maxBytes + '"' : '') + ' data-key=') + '<button type="button" class="btn" data-browse-for="' + fid + '">' + window.yavcUtil.glyph('folder') + esc(T('kit.button.browse')) + '</button></div>'; }
                 return '<div class="form-group"><label class="form-label" for="' + fid + '">' + esc(f.label) + '</label>' + control + help + '</div>';
             }).join('') + '<p class="form-error" id="' + id + 'error" data-role="error" role="alert" hidden></p></div>';
         var dlg = null, errorLine = null;
         function field(k) { return dlg.querySelector('[data-key="' + k + '"]'); }
         return ownForm({
             signal: form.signal || host && host.signal, current: unchanged,
-            title: existing ? 'Change ' + form.title.replace(/^(A|An) /, 'the ') : 'Insert ' + form.title.replace(/^(A|An) /, 'a ').replace(/^a a/, 'an a'),
-            className: 'md-form', body: body, remove: !!existing, okLabel: existing ? 'Change' : 'Insert',
+            title: formTitle(name, form, !!existing),
+            className: 'md-form', body: body, remove: !!existing, okLabel: existing ? T('kit.button.change') : T('kit.button.insert'),
             setup: function (api) {
                 dlg = api.dialog; errorLine = dlg.querySelector('[data-role="error"]');
                 window.yavcDialog.wirePaths(api,{signal:form.signal || host && host.signal,current:unchanged,base:host && host.dir ? host.dir() : null});
@@ -1180,7 +1207,7 @@
                     row.className = 'form-label-row'; end.className = 'form-label-end';
                     open.type = 'button'; open.className = 'btn btn-sm'; open.setAttribute('data-edit-diagram', '');
                     var openGlyph = document.createElement('span'); openGlyph.className = 'glyph'; openGlyph.setAttribute('aria-hidden', 'true'); openGlyph.style.setProperty('--glyph', 'var(--glyph-new-window)');
-                    open.append(openGlyph, document.createTextNode(' Edit Diagram'));
+                    open.append(openGlyph, document.createTextNode(' ' + T('kit.form.diagram.edit')));
                     open.addEventListener('click', function () {
                         if (host.openDiagram(values.src, function (reason) { errorLine.textContent = reason; errorLine.hidden = false; })) { api.close('cancel'); }
                     });
@@ -1199,7 +1226,7 @@
                             label.textContent = option[1]; button.append(glyph, label); choices.append(button);
                         });
                         filterGlyphs();
-                    }).catch(function () { window.yavcUtil.notice(api.body, 'The glyph list could not be loaded. Close and reopen the dialog to retry.', true); });
+                    }).catch(function () { window.yavcUtil.notice(api.body, T('kit.form.glyph.loadFailed'), true); });
                     function filterGlyphs() {
                         var query = search.value.trim().toLowerCase(), visible = 0;
                         choices.querySelectorAll('[data-glyph-choice]').forEach(function (button) { button.hidden = !button.dataset.glyphChoice.includes(query) && !button.textContent.toLowerCase().includes(query); if (!button.hidden) { visible++; } });
@@ -1243,7 +1270,7 @@
                         }
                         var opts = list.slice();
                         if (want && !opts.some(function (o) { return o[0] === want; })) { opts.unshift([want, want]); }
-                        sel.innerHTML = (want ? '' : '<option value="">Choose…</option>') + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === want ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+                        sel.innerHTML = (want ? '' : '<option value="">' + esc(T('kit.form.choose')) + '</option>') + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === want ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
                     }).catch(function () { });
                 });
             },
@@ -1569,7 +1596,7 @@
         }
         if (!found) { return undefined; }
         if (found.managed) {
-            if (pictures.say) { pictures.say('The application keeps this part of the document itself, so it is not changed on the page.'); }
+            if (pictures.say) { pictures.say(T('kit.notice.hostManaged')); }
             return Promise.resolve(null);
         }
         var service = hostService(pictures);
@@ -1579,10 +1606,10 @@
             if (form) { return askHostShortcode(form, pictures, { existing: true, markdown: found.kind !== 'inline' }).then(function(next){var parsed=typeof next==='string'&&parseShortcode(next.trim());if(found.kind==='container'&&parsed&&parsed.name===found.name&&next.trim().indexOf('\n')<0){var first=found.source.split(/\r?\n/,1)[0];return next.trim()+found.source.slice(first.length);}return next;}); }
             if (found.kind !== 'inline') { return undefined; }
             /* An inline shortcode with no form is changed as it is written. */
-            return askText('Change the Shortcode', 'As It Is Written', found.source, { signal: pictures.signal, okLabel: 'Change' }).then(function (next) {
+            return askText(T('kit.dialog.shortcode.title'), T('kit.dialog.shortcode.label'), found.source, { signal: pictures.signal, okLabel: T('kit.button.change') }).then(function (next) {
                 next = next == null ? '' : String(next).trim();
                 if (!next || next === found.source) { return null; }
-                if (!/^\{\{[^{}\r\n]+\}\}$/.test(next)) { if (pictures.say) { pictures.say('That is not one shortcode, so nothing was changed.', true); } return null; }
+                if (!/^\{\{[^{}\r\n]+\}\}$/.test(next)) { if (pictures.say) { pictures.say(T('kit.notice.notOneShortcode'), true); } return null; }
                 return next;
             });
         });
@@ -1615,18 +1642,18 @@
                 /* A value the list does not have is kept as a choice of its own. */
                 if (list.indexOf(v) < 0) { list.unshift(v); }
                 control = '<span class="form-select-wrap"><select class="form-select" id="' + fid + '" data-host-field="' + i + '"' + described + '>' + list.map(function (x) {
-                    return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x || 'Choose…') + '</option>';
+                    return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x || T('kit.form.choose')) + '</option>';
                 }).join('') + '</select></span>';
             } else {
                 control = '<input class="form-input" id="' + fid + '" data-host-field="' + i + '"' + described + ' value="' + esc(v) + '" autocomplete="off" spellcheck="false">';
             }
             return '<div class="form-group"><label class="form-label" for="' + fid + '">' + esc(label) + '</label>' + control + '<p class="form-error" id="' + fid + '-error" data-host-error="' + i + '" role="alert" hidden></p>' + help + '</div>';
         }).join('') + '<p class="form-error" data-role="error" role="alert" hidden></p></div>';
-        var title = typeof form.title === 'string' && form.title ? form.title : 'Shortcode';
+        var title = typeof form.title === 'string' && form.title ? form.title : T('kit.form.defaultTitle');
         var buttons = [];
-        if (opts.existing) { buttons.push({ id: 'remove', label: 'Remove', danger: true, submit: false }); }
-        if (opts.markdown) { buttons.push({ id: 'markdown', label: 'Edit as Markdown' }); }
-        buttons.push({ id: 'cancel', label: 'Cancel' }, { id: 'ok', label: opts.existing ? 'Change' : 'Insert', primary: true });
+        if (opts.existing) { buttons.push({ id: 'remove', label: T('kit.button.remove'), danger: true, submit: false }); }
+        if (opts.markdown) { buttons.push({ id: 'markdown', label: T('kit.button.editAsMarkdown') }); }
+        buttons.push({ id: 'cancel', label: T('kit.button.cancel') }, { id: 'ok', label: opts.existing ? T('kit.button.change') : T('kit.button.insert'), primary: true });
         var api = null, built = null, busy = false;
         function control(i) { return api.body.querySelector('[data-host-field="' + i + '"]'); }
         function clear() {
@@ -1637,7 +1664,7 @@
             var i = -1;
             fields.forEach(function (f, at) { if (i < 0 && f.name === name) { i = at; } });
             var line = i >= 0 ? api.body.querySelector('[data-host-error="' + i + '"]') : api.body.querySelector('[data-role="error"]'), c = control(i >= 0 ? i : 0);
-            line.textContent = message || 'The shortcode could not be written.';
+            line.textContent = message || T('kit.notice.shortcodeNotWritten');
             line.hidden = false;
             if (c) { if (i >= 0) { c.setAttribute('aria-invalid', 'true'); } c.focus(); }
         }
@@ -1649,7 +1676,7 @@
             });
         }
         return window.yavcDialog.open({
-            title: (opts.existing ? 'Change ' : 'Insert ') + title,
+            title: T(opts.existing ? 'kit.form.changeGeneric' : 'kit.form.insertGeneric', { title: title }),
             className: 'md-editor-dialog md-form', body: body, signal: pictures.signal, buttons: buttons,
             onOpen: function (a) {
                 api = a;
@@ -1665,14 +1692,14 @@
             check: function (v) {
                 if (v !== 'ok') { return null; }
                 if (busy) { return 'working'; }
-                if (!unchanged()) { window.yavcUtil.notice(api.body, 'The document changed. Close and reopen this form.', true); return 'kept open'; }
+                if (!unchanged()) { window.yavcUtil.notice(api.body, T('kit.notice.documentChangedReopen'), true); return 'kept open'; }
                 clear();
                 var values = Object.create(null);
                 fields.forEach(function (f, i) { var c = control(i); values[f.name] = c ? c.value : ''; });
                 working(true);
                 hostCall(new Map(), function (signal) { return service.build(form.kind, values, hostContext(pictures, signal)); }, pictures).then(function (out) {
                     if (!api.dialog.isConnected || !api.dialog.open) return;
-                    if (!unchanged()) { working(false); problem('', 'The document changed. Close and reopen this form.'); return; }
+                    if (!unchanged()) { working(false); problem('', T('kit.notice.documentChangedReopen')); return; }
                     if (out && typeof out.source === 'string' && out.source && out.source.length <= 65536 && !/[\u0000]/.test(out.source) && !out.error) { built = out.source; api.close('built'); return; }
                     working(false);
                     var e = out && out.error || {};
@@ -1817,10 +1844,10 @@
             var src = code.getAttribute('data-code-src'), pre = code.closest('pre');
             if (pre) { pre.classList.add('code'); pre.setAttribute('data-code-filename', src.split('?')[0].split('/').pop()); }
             var got = src.charAt(0) === '~'
-                ? window.yavcUtil.siteFs().then(function (F) { var n = F.resolve(null, src); if (!n || n.children) { throw new Error('no such file'); } return F.read(n); })
+                ? window.yavcUtil.siteFs().then(function (F) { var n = F.resolve(null, src); if (!n || n.children) { throw new Error(T('kit.notice.noSuchFile')); } return F.read(n); })
                 : fetch(src, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.text(); });
             got.then(function (text) { code.textContent = text; if (pre && window.pudlCode && window.pudlCode.enhance) { window.pudlCode.enhance(pre); } })
-               .catch(function (err) { code.textContent = 'The file could not be loaded: ' + (err && err.message || err); });
+               .catch(function (err) { code.textContent = T('kit.notice.fileNotLoaded', { reason: String(err && err.message || err) }); });
         });
     }
     /* === Find and replace ===========================================
@@ -1836,33 +1863,35 @@
        changes. Enter finds the next match and Shift+Enter the one
        before; in the Replace field Enter replaces it and Ctrl+Enter
        replaces them all; Escape closes the bar. */
-    var FIND_OPTS = [['caseSensitive', 'Aa', 'Match Case'], ['wholeWord', 'W', 'Whole Word'], ['regexp', '.*', 'Regular Expression']];
+    /* The third of each is the catalog's kit.find.opt.<name>. */
+    var FIND_OPTS = [['caseSensitive', 'Aa', 'matchCase'], ['wholeWord', 'W', 'wholeWord'], ['regexp', '.*', 'regexp']];
     function findBar(driver, onQuery) {
         var dom = document.createElement('div');
         dom.className = 'ed-find';
         dom.setAttribute('role', 'search');
-        dom.setAttribute('aria-label', 'Find and Replace');
+        dom.setAttribute('aria-label', T('kit.find.title'));
         var g = function (name) { return '<span class="glyph" data-glyph="' + name + '" aria-hidden="true"></span>'; };
         /* The grid inside the bar, so the bar's own width can set it out
            (a container query in the site's stylesheet). */
         dom.innerHTML = '<div class="ed-find-grid">' +
             '<div class="ed-find-row">' +
-              '<input class="form-input ed-find-field" type="text" data-find="search" placeholder="Find" aria-label="Find" autocomplete="off" spellcheck="false" main-field="true" />' +
+              '<input class="form-input ed-find-field" type="text" data-find="search" placeholder="' + esc(T('kit.find.find')) + '" aria-label="' + esc(T('kit.find.find')) + '" autocomplete="off" spellcheck="false" main-field="true" />' +
               '<span class="ed-find-tools">' +
                 '<span class="ed-find-count" data-find="count" aria-live="polite"></span>' +
-                '<button type="button" class="btn btn-sm" data-find="prev" aria-label="Previous Match" title="Previous Match (Shift+Enter)">' + g('arrow-up') + '</button>' +
-                '<button type="button" class="btn btn-sm" data-find="next" aria-label="Next Match" title="Next Match (Enter)">' + g('arrow-down') + '</button>' +
-                '<span class="ed-find-opts" role="group" aria-label="Options">' + FIND_OPTS.map(function (o) {
-                    return '<button type="button" class="btn btn-sm ed-find-opt" data-opt="' + o[0] + '" aria-pressed="false" aria-label="' + o[2] + '" title="' + o[2] + '">' + o[1] + '</button>';
+                '<button type="button" class="btn btn-sm" data-find="prev" aria-label="' + esc(T('kit.find.previous')) + '" title="' + esc(T('kit.find.previousTitle', { keys: 'Shift+Enter' })) + '">' + g('arrow-up') + '</button>' +
+                '<button type="button" class="btn btn-sm" data-find="next" aria-label="' + esc(T('kit.find.next')) + '" title="' + esc(T('kit.find.nextTitle', { keys: 'Enter' })) + '">' + g('arrow-down') + '</button>' +
+                '<span class="ed-find-opts" role="group" aria-label="' + esc(T('kit.find.options')) + '">' + FIND_OPTS.map(function (o) {
+                    var words = esc(T('kit.find.opt.' + o[2]));
+                    return '<button type="button" class="btn btn-sm ed-find-opt" data-opt="' + o[0] + '" aria-pressed="false" aria-label="' + words + '" title="' + words + '">' + o[1] + '</button>';
                 }).join('') + '</span>' +
-                '<button type="button" class="icon-btn ed-find-close" data-find="close" aria-label="Close" title="Close (Escape)">' + g('close') + '</button>' +
+                '<button type="button" class="icon-btn ed-find-close" data-find="close" aria-label="' + esc(T('kit.find.close')) + '" title="' + esc(T('kit.find.closeTitle', { keys: 'Escape' })) + '">' + g('close') + '</button>' +
               '</span>' +
             '</div>' +
             '<div class="ed-find-row" data-find="replace-row">' +
-              '<input class="form-input ed-find-field" type="text" data-find="replace" placeholder="Replace With" aria-label="Replace With" autocomplete="off" spellcheck="false" />' +
+              '<input class="form-input ed-find-field" type="text" data-find="replace" placeholder="' + esc(T('kit.find.replaceWith')) + '" aria-label="' + esc(T('kit.find.replaceWith')) + '" autocomplete="off" spellcheck="false" />' +
               '<span class="ed-find-tools">' +
-                '<button type="button" class="btn btn-sm" data-find="replace-one" title="Replace This Match (Enter)">Replace</button>' +
-                '<button type="button" class="btn btn-sm" data-find="replace-all" title="Replace Every Match (Ctrl+Enter)">Replace All</button>' +
+                '<button type="button" class="btn btn-sm" data-find="replace-one" title="' + esc(T('kit.find.replaceOneTitle', { keys: 'Enter' })) + '">' + esc(T('kit.find.replace')) + '</button>' +
+                '<button type="button" class="btn btn-sm" data-find="replace-all" title="' + esc(T('kit.find.replaceAllTitle', { keys: 'Ctrl+Enter' })) + '">' + esc(T('kit.find.replaceAll')) + '</button>' +
               '</span>' +
             '</div>' +
         '</div>';
@@ -1882,8 +1911,8 @@
         }
         function refresh() {
             var c = driver.count(), count = f('count');
-            count.textContent = !search.value ? '' : c.error ? 'Not a valid expression' : !c.total ? 'No matches'
-                : c.at ? c.at + ' of ' + (c.total >= 1000 ? '1000+' : c.total) : (c.total >= 1000 ? '1000+' : c.total) + (c.total === 1 ? ' match' : ' matches');
+            count.textContent = !search.value ? '' : c.error ? T('kit.find.invalid') : !c.total ? T('kit.find.none')
+                : c.at ? T('kit.find.position', { at: c.at, total: c.total >= 1000 ? '1000+' : c.total }) : c.total >= 1000 ? T('kit.find.many') : T('kit.find.matches', { count: c.total });
             count.classList.toggle('ed-find-none', !!search.value && (!!c.error || !c.total));
             f('prev').disabled = f('next').disabled = !c.total;
             f('replace-row').hidden = driver.readOnly();
@@ -1980,7 +2009,7 @@
             loading = document.createElement('div');
             loading.className = 'loading';
             loading.setAttribute('role', 'status');
-            loading.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + (window.mermaid ? 'Drawing the diagram…' : 'Loading Mermaid, which takes a moment the first time…') + '</span>';
+            loading.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>' + esc(window.mermaid ? T('kit.diagram.drawing') : T('kit.diagram.loadingMermaid')) + '</span>';
             place.insertBefore(loading, place.firstChild);
         }, 400);
         function settled() { clearTimeout(cue); if (loading) { loading.remove(); loading = null; } }
@@ -2011,11 +2040,11 @@
     }
     /* A diagram that could not be drawn at all says so in the site's
        notice above it, as the house rules ask of every error. */
-    function diagramFailed(place, err) {
+    function diagramFailed(place, err, whole) {
         if (!place.isConnected) { return; }
         var ref = place.firstElementChild;
         if (!ref) { ref = document.createElement('span'); place.appendChild(ref); }
-        window.yavcUtil.notice(ref, 'The diagram could not be drawn: ' + ((err && err.message) || err), 'problem');
+        window.yavcUtil.notice(ref, whole || T('kit.notice.diagramFailed', { reason: String((err && err.message) || err) }), 'problem');
     }
     /* A D2 diagram drawn into its place by the D2 engine in its worker
        (apps/diagram-kit/d2.js; docs/diagrams-design.md), loaded the first
@@ -2043,7 +2072,7 @@
         /* The engine reports a fault in the diagram itself; what reaches
            this catch is the engine failing to load. */
         return d2Ready.then(function (engine) { return engine.draw(place, source); })
-            .catch(function (error) { diagramFailed(place, error && error.omitted ? error : 'the diagram engine did not load. Reloading the page tries again.'); });
+            .catch(function (error) { if (error && error.omitted) { diagramFailed(place, error); } else { diagramFailed(place, null, T('kit.notice.diagramEngineFailed')); } });
     }
     /* Draws the engine's preview blocks into an element. A block whose
        HTML is the same as one already there keeps its element, with its
@@ -2057,7 +2086,7 @@
         if(!target.querySelector('[data-diagram-src]'))return;
         Promise.all([styles(),loadScript(window.yavcUtil.versioned(new URL('../diagram-kit/references.js',HERE).href))]).then(function(){
             window.yavcDiagramReferences.attach(target,host,function(kind,place,source,reference){return kind==='canvas'?drawCanvas(place,source,host,reference):kind==='d2'?drawD2(place,source):drawDiagram(place,source);});
-        }).catch(function(error){if(target.isConnected)target.querySelectorAll('[data-diagram-body]').forEach(function(body){window.yavcUtil.notice(body,'The diagram loader could not start: '+error.message,'warn');});});
+        }).catch(function(error){if(target.isConnected)target.querySelectorAll('[data-diagram-body]').forEach(function(body){window.yavcUtil.notice(body,T('kit.notice.diagramLoaderFailed',{reason:error.message}),'warn');});});
     }
     var footnoteScopes=new WeakMap();
     function scopeFootnotes(target,namespace){
@@ -2131,25 +2160,25 @@
        engine checks every name and value again, and reads the result back,
        before anything is written. */
     var STOCK = [
-        { key: 'title', label: 'Title' },
-        { key: 'author', label: 'Author' },
-        { key: 'subject', label: 'Subject', help: 'What it is about, in a line.' },
-        { key: 'keywords', label: 'Keywords', help: 'Words to find it by, separated by commas.' },
-        { key: 'lang', label: 'Language', placeholder: 'en-GB', help: 'The language it is written in, as a code such as en-GB or fr, for spelling and for screen readers.' },
-        { key: 'date', label: 'Date', kind: 'date', help: 'When it was written or is for.' }
+        { key: 'title', get label() { return T('kit.prop.title'); } },
+        { key: 'author', get label() { return T('kit.prop.author'); } },
+        { key: 'subject', get label() { return T('kit.prop.subject'); }, get help() { return T('kit.prop.subjectHelp'); } },
+        { key: 'keywords', get label() { return T('kit.prop.keywords'); }, get help() { return T('kit.prop.keywordsHelp'); } },
+        { key: 'lang', get label() { return T('kit.prop.lang'); }, placeholder: 'en-GB', get help() { return T('kit.prop.langHelp'); } },
+        { key: 'date', get label() { return T('kit.prop.date'); }, kind: 'date', get help() { return T('kit.prop.dateHelp'); } }
     ];
     var PROP_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
     var PROP_MAX = 2000;
     function propProblem(name, value) {
-        if (!PROP_NAME.test(name)) { return '"' + name + '" is not a property name: use letters, digits, - and _, starting with a letter or _, up to 64 of them.'; }
-        if (value.length > PROP_MAX) { return 'The value of ' + name + ' is longer than ' + PROP_MAX + ' characters.'; }
-        if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) { return 'The value of ' + name + ' holds a character that cannot be kept, such as a line break.'; }
+        if (!PROP_NAME.test(name)) { return T('kit.prop.badName', { name: name }); }
+        if (value.length > PROP_MAX) { return T('kit.prop.tooLong', { name: name, max: String(PROP_MAX) }); }
+        if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) { return T('kit.prop.badCharacter', { name: name }); }
         return null;
     }
     function askProperties(front, opts) {
         opts = opts || {};
         if (front && front.problem) {
-            return askChoice('Properties', front.problem + ' Fix it in the text, and the properties can be edited here again.', [['ok', 'OK', true]]).then(function () { return null; });
+            return askChoice(T('kit.dialog.properties.title'), T('kit.dialog.properties.problem', { problem: front.problem }), [['ok', T('kit.button.ok'), true]]).then(function () { return null; });
         }
         var hidden = {}; (opts.hidden || []).forEach(function (k) { hidden[k] = true; });
         var byKey = {}; ((front && front.entries) || []).forEach(function (e) { byKey[e.key] = e; });
@@ -2159,26 +2188,26 @@
         function customRow(e, k) {
             var locked = e && !e.editable, rowId = id + 'custom-' + (++customIndex);
             return '<div class="md-prop-row" data-row data-was="' + esc(e ? e.key : '') + '"' + (locked ? ' data-locked' : '') + '>' +
-                '<div class="form-group"><label class="form-label" for="' + rowId + '-name">Name</label><input class="form-input" id="' + rowId + '-name" data-name value="' + esc(e ? e.key : '') + '" autocomplete="off" spellcheck="false"' + (locked ? ' readonly' : '') + '></div>' +
-                '<div class="form-group"><label class="form-label" for="' + rowId + '-value">Value</label><input class="form-input" id="' + rowId + '-value" data-value value="' + esc(e ? e.value : '') + '" autocomplete="off"' + (locked ? ' readonly title="Written in a form this dialog does not change; edit it in the text."' : '') + '></div>' +
-                (locked ? '<span class="md-prop-note">In the text</span>' : '<button type="button" class="btn" data-act="remove-row" aria-label="Take Out This Property">Remove</button>') + '</div>';
+                '<div class="form-group"><label class="form-label" for="' + rowId + '-name">' + esc(T('kit.prop.name')) + '</label><input class="form-input" id="' + rowId + '-name" data-name value="' + esc(e ? e.key : '') + '" autocomplete="off" spellcheck="false"' + (locked ? ' readonly' : '') + '></div>' +
+                '<div class="form-group"><label class="form-label" for="' + rowId + '-value">' + esc(T('kit.prop.value')) + '</label><input class="form-input" id="' + rowId + '-value" data-value value="' + esc(e ? e.value : '') + '" autocomplete="off"' + (locked ? ' readonly title="' + esc(T('kit.prop.lockedHelp')) + '"' : '') + '></div>' +
+                (locked ? '<span class="md-prop-note">' + esc(T('kit.prop.inText')) + '</span>' : '<button type="button" class="btn" data-act="remove-row" aria-label="' + esc(T('kit.prop.takeOut')) + '">' + esc(T('kit.button.remove')) + '</button>') + '</div>';
         }
         var html = '<div class="md-props-stock">' + STOCK.map(function (f) {
             var e = byKey[f.key], v = e ? e.value : '', locked = e && !e.editable, fid = id + f.key;
             var input = f.kind === 'date' && !locked
                 ? '<input class="form-input" type="date" data-date id="' + fid + '" data-key="' + f.key + '" value="' + esc(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '') + '">'
                 : '<input class="form-input" id="' + fid + '" data-key="' + f.key + '" value="' + esc(v) + '" autocomplete="off"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + (locked ? ' readonly' : '') + '>';
-            var help = locked ? 'Written in a form this dialog does not change; edit it in the text.' : (f.kind === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? 'It is now "' + v + '", which is not a date this field reads; choosing one replaces it.' : f.help);
+            var help = locked ? T('kit.prop.lockedHelp') : (f.kind === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? T('kit.prop.dateNow', { value: v }) : f.help);
             return '<div class="form-group"><label class="form-label" for="' + fid + '">' + esc(f.label) + '</label>' + input + (help ? '<p class="form-help">' + esc(help) + '</p>' : '') + '</div>';
         }).join('') + '</div>' +
-            '<div class="form-group"><span class="form-label">Other Properties</span><div class="md-props-custom" data-role="custom">' + custom.map(customRow).join('') + '</div>' +
-            '<button type="button" class="btn" data-act="add-row">Add a Property</button>' +
-            '<p class="form-help">Any name and value of your own, kept in the front matter.' + (opts.hidden && opts.hidden.length ? ' ' + esc(opts.hiddenNote || '') : '') + '</p></div>' +
+            '<div class="form-group"><span class="form-label">' + esc(T('kit.prop.others')) + '</span><div class="md-props-custom" data-role="custom">' + custom.map(customRow).join('') + '</div>' +
+            '<button type="button" class="btn" data-act="add-row">' + esc(T('kit.prop.add')) + '</button>' +
+            '<p class="form-help">' + esc(T('kit.prop.othersHelp')) + (opts.hidden && opts.hidden.length ? ' ' + esc(opts.hiddenNote || '') : '') + '</p></div>' +
             '<p class="form-error" data-role="error" hidden></p>';
         var dlg = null, list = null, errorLine = null;
         function problem(text, focus) { errorLine.textContent = text; errorLine.hidden = false; if (focus) { focus.focus(); } }
         return ownForm({
-            title: opts.title || 'Properties', className: 'md-props', body: html, signal: opts.signal, current: opts.current,okLabel:'Apply',
+            title: opts.title || T('kit.dialog.properties.title'), className: 'md-props', body: html, signal: opts.signal, current: opts.current,okLabel:T('kit.button.apply'),
             setup: function (api) {
                 dlg = api.dialog; list = dlg.querySelector('[data-role="custom"]'); errorLine = dlg.querySelector('[data-role="error"]');
                 api.body.addEventListener('click', function (e) {
@@ -2200,8 +2229,8 @@
                     if (f.kind === 'date' && !v && was && !/^\d{4}-\d{2}-\d{2}$/.test(was.value)) { continue; }
                     var bad = v ? propProblem(f.key, v) : null;
                     if (bad) { problem(bad, input); return undefined; }
-                    if (f.key === 'lang' && v && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(v)) { problem('The language is a code such as en, en-GB or pt-BR.', input); return undefined; }
-                    if (f.key === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { problem('The date is a day, such as 2026-11-03.', input); return undefined; }
+                    if (f.key === 'lang' && v && !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(v)) { problem(T('kit.prop.badLang'), input); return undefined; }
+                    if (f.key === 'date' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { problem(T('kit.prop.badDate'), input); return undefined; }
                     if (v !== (was ? was.value : '')) { set[f.key] = v ? v : null; order.push(f.key); }
                 }
                 var rows = list.querySelectorAll('[data-row]'), kept = {};
@@ -2210,10 +2239,10 @@
                     var name = nameEl.value.trim(), value = valueEl.value.trim(), wasKey = row.getAttribute('data-was');
                     if (row.hasAttribute('data-locked')) { kept[wasKey] = true; names[wasKey] = true; continue; }
                     if (!name && !value) { continue; }
-                    if (!name) { problem('A property needs a name.', nameEl); return undefined; }
-                    if (stockKeys[name]) { problem(name + ' has its own field above.', nameEl); return undefined; }
-                    if (hidden[name]) { problem(name + ' is set elsewhere' + (opts.hiddenWhere ? ', ' + opts.hiddenWhere : '') + '.', nameEl); return undefined; }
-                    if (names[name]) { problem('There are two properties called ' + name + '.', nameEl); return undefined; }
+                    if (!name) { problem(T('kit.prop.needsName'), nameEl); return undefined; }
+                    if (stockKeys[name]) { problem(T('kit.prop.hasOwnField', { name: name }), nameEl); return undefined; }
+                    if (hidden[name]) { problem(opts.hiddenWhere ? T('kit.prop.setElsewhereAt', { name: name, where: opts.hiddenWhere }) : T('kit.prop.setElsewhere', { name: name }), nameEl); return undefined; }
+                    if (names[name]) { problem(T('kit.prop.duplicate', { name: name }), nameEl); return undefined; }
                     var bad2 = propProblem(name, value);
                     if (bad2) { problem(bad2, PROP_NAME.test(name) ? valueEl : nameEl); return undefined; }
                     names[name] = true;
@@ -2231,9 +2260,9 @@
     }
 
     window.yavcMdEditor = {
-        here: HERE, stamp: STAMP, placeholder: PLACEHOLDER, pages: pages, pageSetup: pageSetup, styles: styles, macros: macros, exports: documentExports,
+        here: HERE, stamp: STAMP, get placeholder() { return placeholderText(); }, pages: pages, pageSetup: pageSetup, styles: styles, macros: macros, exports: documentExports,
         colourRows: pickerRows, wireColours: wirePickers, formCurrent: formCurrent, refusalNotice: refusalNotice,
-        libs: libs, markdownListKeys: markdownListKeys, languageServices: languageServices, codeTheme: codeTheme, codeSearch: codeSearch, findBar: findBar, pageView: pageView, mermaid: mermaid, drawMermaid: drawDiagram, loadScript: loadScript,
+        libs: libs, words: words, markdownListKeys: markdownListKeys, languageServices: languageServices, codeTheme: codeTheme, codeSearch: codeSearch, findBar: findBar, pageView: pageView, mermaid: mermaid, drawMermaid: drawDiagram, loadScript: loadScript,
         FORMATS: FORMATS, STYLES: STYLES, INSERTS: INSERTS, SHORTCODES: SHORTCODES, MENU: MENU, STOCK_CLASSES: STOCK_CLASSES,
         tableCommand: tableCommand, quoteState: quoteState, wordCount: wordCount, readingMinutes: readingMinutes,
         commands: commands, editing: editing, apply: apply, classesOf: classesOf, insertItem: insertItem, inserts: inserts, textFormat: textFormat, textInsert: textInsert,

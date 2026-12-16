@@ -3,6 +3,7 @@
 (function () {
     'use strict';
     var GAP = 24, LIMIT = 1000;
+    function T(key, vars) { return window.yavcI18n.t(key, vars); }
     function paper(value) {
         var name = String(value || 'a4').toLowerCase();
         if (name === 'ledger') { name = 'tabloid'; }
@@ -10,27 +11,27 @@
     }
     function length(value) {
         var m = /^(\d+(?:\.\d+)?)\s*(pt|in|cm|mm|px)?$/.exec(String(value).trim());
-        if (!m) { throw new Error('Page lengths use pt, in, cm, mm or px.'); }
+        if (!m) { throw new Error(T('pages.error.units')); }
         return +m[1] * ({ pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, px: 0.75 }[m[2] || 'pt']);
     }
     function settings(front) {
         var stock = paper(front.page), size = stock ? [length(stock.width + stock.unit), length(stock.height + stock.unit)] : null;
         if (!size) {
             var custom = /^(\d+(?:\.\d+)?\s*(?:pt|in|cm|mm|px))\s*[x×]\s*(\d+(?:\.\d+)?\s*(?:pt|in|cm|mm|px))$/i.exec(String(front.page || ''));
-            if (!custom) { throw new Error('Choose a standard paper size or two lengths such as 210mm x 297mm.'); }
+            if (!custom) { throw new Error(T('pages.error.size')); }
             size = [length(custom[1]), length(custom[2])];
         }
         size = size.slice();
-        if (front.orientation && !/^(portrait|landscape)$/.test(front.orientation)) { throw Object.assign(new Error('Page orientation is portrait or landscape.'), { field: 'orientation' }); }
+        if (front.orientation && !/^(portrait|landscape)$/.test(front.orientation)) { throw Object.assign(new Error(T('pages.error.orientation')), { field: 'orientation' }); }
         var landscape = front.orientation ? front.orientation === 'landscape' : size[0] > size[1];
         size.sort(function (a, b) { return a - b; }); if (landscape) { size.reverse(); }
-        if (Math.min.apply(null, size) < 72 || Math.max.apply(null, size) > 8640) { throw new Error('Page dimensions must be between 1 and 120 inches.'); }
+        if (Math.min.apply(null, size) < 72 || Math.max.apply(null, size) > 8640) { throw new Error(T('pages.error.dimensions')); }
         var values;
         try { values = String(front.margins || '1in').trim().split(/\s+/).map(length); }
         catch (err) { err.field = 'margins'; throw err; }
-        if (values.length > 4) { throw Object.assign(new Error('Margins contain one to four lengths.'), { field: 'margins' }); }
+        if (values.length > 4) { throw Object.assign(new Error(T('pages.error.marginCount')), { field: 'margins' }); }
         var top = values[0], right = values[1] == null ? top : values[1], bottom = values[2] == null ? top : values[2], left = values[3] == null ? right : values[3];
-        if (size[0] - left - right < 72 || size[1] - top - bottom < 72) { throw Object.assign(new Error('Page margins leave too little space for content.'), { field: 'margins' }); }
+        if (size[0] - left - right < 72 || size[1] - top - bottom < 72) { throw Object.assign(new Error(T('pages.error.marginSpace')), { field: 'margins' }); }
         return { width: size[0], height: size[1], margins: [left, top, right, bottom] };
     }
     function properties(front) {
@@ -38,7 +39,7 @@
         var props = {};
         (front.entries || []).forEach(function (entry) {
             if (['page', 'orientation', 'margins'].indexOf(entry.key) >= 0) {
-                if (entry.kind === 'complex') { throw new Error('Page settings must be plain values.'); }
+                if (entry.kind === 'complex') { throw new Error(T('pages.error.plain')); }
                 props[entry.key] = entry.value;
             }
         });
@@ -83,11 +84,11 @@
             }
             if(notes){
                 if(height>block.height&&used+height+noteProposal.height>d.content+.5){height=block.height;noteProposal=notes.proposal(new Set(block.references||[]),d.content-used-height);}
-                if(used+block.height+noteProposal.height>d.content+.5){oversized=true;noteProblem='A footnote leaves too little space for its reference on the page. Shorten the note or enlarge the page.';}
+                if(used+block.height+noteProposal.height>d.content+.5){oversized=true;noteProblem=T('pages.problem.noteSpace');}
                 notes.commit(noteProposal);
             }
             if (block.height > d.content + .5) { oversized = true; }
-            if (sheet >= LIMIT) { throw new Error('Document view is limited to 1,000 pages.'); }
+            if (sheet >= LIMIT) { throw new Error(T('pages.error.limit')); }
         });
         var result={ gaps: gaps, count: notes?Math.max(sheet+1,notes.finish()):sheet+1, oversized: oversized };
         if(notes){result.footnotes=notes.placements();result.problem=notes.problem()||noteProblem;}
@@ -121,7 +122,7 @@
         });
         blocks.gapHeight=gaps.reduce(function(sum,gap){return sum+gap.height;},0);
         var noteNodes=Array.from(dom.querySelectorAll('aside.doc-footnote[data-footnote]')).filter(function(node){return Number(node.getAttribute('data-footnote-number'))>0;}),noteOffsets=noteNodes.filter(function(node){return getComputedStyle(node).position!=='absolute';}).map(function(node){var rect=node.getBoundingClientRect(),css=getComputedStyle(node);return {bottom:rect.bottom,height:rect.height/scale+(parseFloat(css.marginTop)||0)+(parseFloat(css.marginBottom)||0)};}),offsets=gaps.concat(noteOffsets);
-        if(noteNodes.some(function(node){return node.closest('.pm-source');}))blocks.noteProblem='A footnote uses source-only content. Edit its Markdown or simplify the unsupported block before using Document view.';
+        if(noteNodes.some(function(node){return node.closest('.pm-source');}))blocks.noteProblem=T('pages.problem.sourceOnly');
         function clean(y) { return (y - top) / scale - offsets.reduce(function (sum, gap) { return sum + (gap.bottom <= y + .5 ? gap.height : 0); }, 0); }
         blocks.footnotes=noteNodes.map(function(node){
             var body=node.querySelector(':scope > .doc-footnote-body'),rect=node.getBoundingClientRect(),units=body?blocksOf(body,null,position):[],height=rect.height/scale-(units.gapHeight||0);
@@ -401,7 +402,7 @@
         var note=blocks.footnotes.find(function(item){return item.label===piece.label;}),copy=note.node.cloneNode(false),body=note.body.cloneNode(false),label=note.node.querySelector(':scope > .doc-footnote-label');
         if(label)copy.append(label.cloneNode(true));
         body.append(window.yavcPageLines.fragment(note.body,note.units,piece.from,piece.end));copy.append(body);
-        if(piece.part){copy.style.paddingTop='0';copy.style.borderTop='0';copy.setAttribute('aria-label','Footnote '+piece.number+' continued');}
+        if(piece.part){copy.style.paddingTop='0';copy.style.borderTop='0';copy.setAttribute('aria-label',T('pages.footnoteContinued',{number:piece.number}));}
         return copy;
     }
     /* What a layout is, as text, to tell whether the last one is the one before. A browser measures a place to a fraction of a pixel and not always to the same

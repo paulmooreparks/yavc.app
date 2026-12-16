@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import { translator } from './english.mjs';
 const source=await readFile(new URL('../resource-session.js',import.meta.url),'utf8');
 const scripts=Object.fromEntries(await Promise.all(['resources.js','recovery.js'].map(async name=>[name,await readFile(new URL('../'+name,import.meta.url),'utf8')])));
-function context(){const c=vm.createContext({window:{}});vm.runInContext(source,c);return {open:host=>c.window.yavcResourceSession.open(host,name=>vm.runInContext(scripts[name],c))};}
+function context(){const c=vm.createContext({window:{yavcI18n:translator}});vm.runInContext(source,c);return {open:host=>c.window.yavcResourceSession.open(host,name=>vm.runInContext(scripts[name],c))};}
 test('resource selection requires the negotiated snapshot authority',async()=>{
  const c=context(),authority={version:1,read:async()=>{throw new Error('not read during selection');}};
  assert.equal(await c.open({}),null);

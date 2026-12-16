@@ -4,6 +4,8 @@ import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { install } from './english.mjs';
+install(globalThis);
 const require=createRequire(import.meta.url),resources=require('../resources.js'),recovery=require('../recovery.js');
 function authority() {
     let revision=1,content='original',reads=0;

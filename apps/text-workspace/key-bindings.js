@@ -3,7 +3,7 @@
     'use strict';
     var sequence = 0;
     async function open(opts) {
-        var U=window.yavcUtil, esc=U.esc, api, busy=false, draft=Object.assign(Object.create(null),opts.keys || {}), id='key-bindings-'+(++sequence);
+        var U=window.yavcUtil, esc=U.esc, T=opts.t, api, busy=false, draft=Object.assign(Object.create(null),opts.keys || {}), id='key-bindings-'+(++sequence);
         var labels=new Map(opts.commands.map(function (c) { return [c.id,c.label]; }));
         function commandOptions() {
             return opts.commands.map(function (c) {return '<option value="'+esc(c.id)+'">'+esc(c.label)+'</option>';}).join('');
@@ -17,9 +17,9 @@
             var keys=Array.from(new Set(Object.keys(opts.defaults).concat(Object.keys(draft)))).sort(), query=api.body.querySelector('[data-bindings-filter]').value.toLowerCase();
             api.body.querySelector('tbody').innerHTML=keys.map(function (key,index) {
                 var value=Object.prototype.hasOwnProperty.call(draft,key)?draft[key]===null?'!disabled':draft[key]:'!default';
-                var defaultLabel=labels.get(opts.defaults[key]) || opts.defaults[key] || 'Unassigned';
-                var options='<option value="!default">Default: '+esc(defaultLabel)+'</option><option value="!disabled">Disabled</option>'+commandOptions();
-                if(value!=='!disabled'&&value!=='!default'&&!labels.has(value))options+='<option value="'+esc(value)+'">Unknown command: '+esc(value)+'</option>';
+                var defaultLabel=labels.get(opts.defaults[key]) || opts.defaults[key] || T('ws.keys.unassigned');
+                var options='<option value="!default">'+esc(T('ws.keys.defaultOption',{label:defaultLabel}))+'</option><option value="!disabled">'+esc(T('ws.keys.disabled'))+'</option>'+commandOptions();
+                if(value!=='!disabled'&&value!=='!default'&&!labels.has(value))options+='<option value="'+esc(value)+'">'+esc(T('ws.keys.unknownCommandOption',{name:value}))+'</option>';
                 return '<tr'+((key+' '+opts.keyLabel(key)+' '+String(value)+' '+String(labels.get(value)||'')).toLowerCase().includes(query)?'':' hidden')+'><th scope="row"><label for="'+id+'-'+index+'">'+esc(opts.keyLabel(key))+'</label></th><td><span class="form-select-wrap"><select class="form-select" id="'+id+'-'+index+'" data-binding-key="'+esc(key)+'">'+options+'</select></span></td></tr>';
             }).join('');
             api.body.querySelectorAll('[data-binding-key]').forEach(function (select) {
@@ -29,25 +29,25 @@
         }
         async function save() {
             if(busy)return;
-            if(!opts.current()){problem('The key bindings changed elsewhere. Close and reopen this dialog.');return;}
+            if(!opts.current()){problem(T('ws.keys.changedElsewhere'));return;}
             for(var key of Object.keys(draft)){
-                if(!opts.validKey(key) || draft[key]!==null&&!labels.has(draft[key])){problem('Choose a valid shortcut and command for '+key+'.');return;}
+                if(!opts.validKey(key) || draft[key]!==null&&!labels.has(draft[key])){problem(T('ws.keys.invalidBinding',{key:key}));return;}
             }
             busy=true;api.dialog.querySelectorAll('button,input,select').forEach(function (b) {b.disabled=true;});
             try {
                 var error=await opts.save(Object.assign({},draft));if(error)throw new Error(error);
                 api.close('apply');
-            }catch(err){if(api.dialog.open)problem('The key bindings were not saved: '+err.message);}
+            }catch(err){if(api.dialog.open)problem(T('ws.keys.notSaved',{message:err.message}));}
             finally{busy=false;if(api.dialog.open)api.dialog.querySelectorAll('button,input,select').forEach(function (b) {b.disabled=false;});}
         }
-        return window.yavcDialog.open({title:opts.title+' Key Bindings',className:'ed-key-bindings',signal:opts.signal,
-            body:'<p>Changes apply to '+esc(opts.title)+'. Choose Default to restore a shortcut, or Disabled to turn it off.</p>'+
-                '<div class="form-group"><label class="form-label" for="'+id+'-filter">Find a Shortcut</label><input class="form-input" type="search" id="'+id+'-filter" data-bindings-filter></div>'+
-                '<div class="ed-bindings-list"><table class="data-table"><thead><tr><th scope="col">Shortcut</th><th scope="col">Command</th></tr></thead><tbody></tbody></table></div>'+
-                '<fieldset class="form-fieldset"><legend>Add a Shortcut</legend><div class="ed-binding-add"><div class="form-group"><label class="form-label" for="'+id+'-new-key">Shortcut</label><input class="form-input" id="'+id+'-new-key" data-new-key maxlength="100" placeholder="Mod-Shift-k"></div>'+
-                '<div class="form-group"><label class="form-label" for="'+id+'-new-command">Command</label><span class="form-select-wrap"><select class="form-select" id="'+id+'-new-command" data-new-command><option value="">Choose a command</option><option value="!disabled">Disabled</option>'+commandOptions()+'</select></span></div><button type="button" class="btn" data-add-binding>Add</button></div><p class="muted">Use names such as Mod-s or Ctrl-Shift-k. Mod means Ctrl on Windows and Command on macOS.</p></fieldset>'+
-                '<button type="button" class="btn" data-reset-bindings>Restore Defaults</button><div data-bindings-errors></div>',
-            buttons:[{id:'cancel',label:'Cancel'},{id:'apply',label:'Apply',primary:true}],
+        return window.yavcDialog.open({title:T('ws.keys.dialogTitle',{app:opts.title}),className:'ed-key-bindings',signal:opts.signal,
+            body:'<p>'+esc(T('ws.keys.intro',{app:opts.title}))+'</p>'+
+                '<div class="form-group"><label class="form-label" for="'+id+'-filter">'+esc(T('ws.keys.findShortcut'))+'</label><input class="form-input" type="search" id="'+id+'-filter" data-bindings-filter></div>'+
+                '<div class="ed-bindings-list"><table class="data-table"><thead><tr><th scope="col">'+esc(T('ws.keys.shortcut'))+'</th><th scope="col">'+esc(T('ws.keys.command'))+'</th></tr></thead><tbody></tbody></table></div>'+
+                '<fieldset class="form-fieldset"><legend>'+esc(T('ws.keys.addShortcut'))+'</legend><div class="ed-binding-add"><div class="form-group"><label class="form-label" for="'+id+'-new-key">'+esc(T('ws.keys.shortcut'))+'</label><input class="form-input" id="'+id+'-new-key" data-new-key maxlength="100" placeholder="Mod-Shift-k"></div>'+
+                '<div class="form-group"><label class="form-label" for="'+id+'-new-command">'+esc(T('ws.keys.command'))+'</label><span class="form-select-wrap"><select class="form-select" id="'+id+'-new-command" data-new-command><option value="">'+esc(T('ws.keys.chooseCommand'))+'</option><option value="!disabled">'+esc(T('ws.keys.disabled'))+'</option>'+commandOptions()+'</select></span></div><button type="button" class="btn" data-add-binding>'+esc(T('ws.keys.add'))+'</button></div><p class="muted">'+esc(T('ws.keys.help'))+'</p></fieldset>'+
+                '<button type="button" class="btn" data-reset-bindings>'+esc(T('ws.keys.restoreDefaults'))+'</button><div data-bindings-errors></div>',
+            buttons:[{id:'cancel',label:T('ws.button.cancel')},{id:'apply',label:T('ws.button.apply'),primary:true}],
             check:function(value){if(value==='apply'){save();return true;}},
             onOpen:function(value){
                 api=value;render();
@@ -59,8 +59,8 @@
                 api.body.querySelector('[data-add-binding]').addEventListener('click',function(){
                     var keyField=api.body.querySelector('[data-new-key]'),command=api.body.querySelector('[data-new-command]'),key=keyField.value.trim();
                     keyField.removeAttribute('aria-invalid');keyField.removeAttribute('aria-describedby');command.removeAttribute('aria-invalid');command.removeAttribute('aria-describedby');
-                    if(!opts.validKey(key)){problem('Enter a shortcut such as Mod-Shift-k.',keyField);return;}
-                    if(!command.value){problem('Choose a command for this shortcut.',command);return;}
+                    if(!opts.validKey(key)){problem(T('ws.keys.enterShortcut'),keyField);return;}
+                    if(!command.value){problem(T('ws.keys.chooseCommandFor'),command);return;}
                     draft[key]=command.value==='!disabled'?null:command.value;
                     api.body.querySelector('[data-bindings-filter]').value='';keyField.value='';render();
                 });
