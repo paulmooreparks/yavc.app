@@ -86,6 +86,7 @@
     }
 
     /* ---- Translators -------------------------------------------------- */
+    var live = [];
     function create(options) {
         options = options || {};
         var app = String(options.app || ''), dir = options.dir ? String(options.dir).replace(/\/?$/, '/') : '';
@@ -137,23 +138,29 @@
             subscribe: function (fn) {
                 if (typeof fn !== 'function') throw new TypeError('subscribe takes a function');
                 listeners.push(fn);
-                if (host && !stop) stop = host.subscribe(function () {
-                    load().then(function (current) {
-                        if (!current) return;
-                        listeners.slice().forEach(function (f) { try { f(self); } catch (e) { if (global && global.console) global.console.warn('i18n listener: ' + (e && e.message)); } });
-                    });
-                });
-                return function () {
-                    var at = listeners.indexOf(fn);
-                    if (at >= 0) listeners.splice(at, 1);
-                    if (!listeners.length && stop) { stop(); stop = null; }
-                };
-            }
+                return function () { var at = listeners.indexOf(fn); if (at >= 0) listeners.splice(at, 1); };
+            },
+            /* Stops following the host; call it when the applet is destroyed. */
+            dispose: function () { if (stop) { stop(); stop = null; } listeners = []; var at = live.indexOf(self); if (at >= 0) live.splice(at, 1); }
         };
+        /* A translator follows the host from the start, so its words are right
+           whether or not anyone subscribed. */
+        if (host && typeof host.subscribe === 'function') stop = host.subscribe(function () {
+            load().then(function (current) {
+                if (!current) return;
+                listeners.slice().forEach(function (f) { try { f(self); } catch (e) { if (global && global.console) global.console.warn('i18n listener: ' + (e && e.message)); } });
+            });
+        });
+        live.push(self);
         return self;
     }
 
-    var api = Object.freeze({ create: create, format: function (message, vars, tag) { return format(String(message), vars, tag || 'en-US', 0); } });
+    /* The shared kit (apps/md-editor) is used by Editor, Docs and Slides and
+       has no catalog of its own; each of those applets carries the kit's keys
+       in its own catalog, and the kit reads them through t(), which asks the
+       newest translator still alive. */
+    function shared(key, vars) { return live.length ? live[live.length - 1].t(key, vars) : String(key); }
+    var api = Object.freeze({ create: create, t: shared, format: function (message, vars, tag) { return format(String(message), vars, tag || 'en-US', 0); } });
     if (typeof module === 'object' && module.exports) module.exports = api;
     else global.yavcI18n = api;
 })(typeof window === 'undefined' ? globalThis : window);

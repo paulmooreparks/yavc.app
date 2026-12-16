@@ -32,7 +32,7 @@ test('the host catalog wins, English fills gaps and a change of language rebuild
     let seen=0;const stop=t.subscribe(()=>seen++);
     lang='en';fire({});await new Promise(r=>setTimeout(r,10));
     assert.equal(seen,1);assert.equal(t.t('menu.save'),'Save');
-    stop();assert.equal(fire,null);
+    stop();t.dispose();assert.equal(fire,null);assert.equal(i18n.t("menu.save"),"menu.save");
 });
 
 test('a failing host or a missing en.json still returns keys, never empty strings',async()=>{
