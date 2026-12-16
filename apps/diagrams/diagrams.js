@@ -109,6 +109,22 @@
         ['cf-one', 'One'], ['cf-one-required', 'Exactly One'], ['cf-many', 'Many'], ['cf-many-required', 'One or More'], ['cross', 'Cross']];
     var ARROWS = [['->', 'Forward'], ['<-', 'Backward'], ['<->', 'Both Ways'], ['--', 'No Arrows']];
     var DRAW_DELAY = 300;
+    /* === relabelTables: the labels of the tables above, in the language of the window ===
+       The tables keep their English labels as written, so that nothing is empty before the catalog is read. This sets each
+       row's label from the catalog, in place, and is called once the helper is ready and after each change of language. */
+    function headName(id) { return { '': 'd2Own', 'cf-one': 'one', 'cf-one-required': 'exactlyOne', 'cf-many': 'many', 'cf-many-required': 'oneOrMore' }[id] || id; }
+    function relabelTables() {
+        D2_STYLES.forEach(function (s) { s.label = T('diagrams.style.d2.' + s.id); });
+        MERMAID_STYLES.forEach(function (s) { s.label = T('diagrams.style.mermaid.' + s.id.replace(/^mm-/, '')); });
+        CANVAS_STYLES.forEach(function (s) { s[1] = T('diagrams.canvasStyle.' + s[0]); });
+        PALETTE.forEach(function (s) { s[1] = T('diagrams.palette.' + s[0]); });
+        SHAPES.forEach(function (s) { s[1] = T('diagrams.shape.' + s[0].replace(/_(\w)/g, function (m, c) { return c.toUpperCase(); })); });
+        VIEWS.forEach(function (s) { s[1] = T('diagrams.view.' + s[0]); });
+        DOCKS.forEach(function (s) { s[1] = T('common.' + s[0]); });
+        DASHES.forEach(function (s) { s[1] = T('diagrams.dash.' + ({ '': 'solid', '5': 'dashed', '2': 'dotted' })[s[0]]); });
+        HEADS.forEach(function (s) { s[1] = T('diagrams.head.' + headName(s[0])); });
+        ARROWS.forEach(function (s) { s[1] = T('diagrams.arrow.' + ({ '->': 'forward', '<-': 'backward', '<->': 'bothWays', '--': 'noArrows' })[s[0]]); });
+    }
 
     function kindOf(path, text) {
         var p = String(path || '').toLowerCase();
@@ -138,7 +154,7 @@
             if (!documentWindows || documentWindows.mode(root) !== 'single' || !documentReady || receivingDocument) return null;
             if (operation === 'open-file') {
                 if (resources) await resources.read(input.path);
-                else if (!H.fs || await H.fs.readText(input.path) == null) throw new Error('The file could not be found.');
+                else if (!H.fs || await H.fs.readText(input.path) == null) throw new Error(T('diagrams.error.fileNotFound'));
             }
             finishInlineText(true);
             if (!current() || untouched(current())) return null;
@@ -156,20 +172,20 @@
         root.tabIndex = -1;
         root.innerHTML =
             '<div class="dg-toolbar-slot" data-toolbar-slot></div>' +
-            '<div class="tablist doc-tabs dg-tabs" role="tablist" aria-label="Open Diagrams" data-role="tabs" hidden></div>' +
+            '<div class="tablist doc-tabs dg-tabs" role="tablist" aria-label="' + esc(T('diagrams.tabs.label')) + '" data-role="tabs" hidden></div>' +
             '<div class="dg-main" data-role="main">' +
               '<div class="dg-work split" data-role="work">' +
                 '<div class="dg-stagebox split-pane" data-role="stagebox">' +
-                  '<div class="dg-visual-row"><aside class="dg-outline" data-role="outline" aria-label="Diagram Outline" hidden></aside>' +
+                  '<div class="dg-visual-row"><aside class="dg-outline" data-role="outline" aria-label="' + esc(T('diagrams.outline.label')) + '" hidden></aside>' +
                   '<div class="dg-body split" data-role="body" data-split-pane="first">' +
-                    '<div class="dg-stage split-pane" data-role="stage" tabindex="0" role="region" aria-label="The Drawing" aria-describedby="dg-keys-' + n + '"><div class="dg-canvas" data-role="canvas"></div></div>' +
-                    '<div class="split-handle dg-inspector-split" aria-label="Resize the Inspector" data-split-min="176"></div>' +
-                    '<aside class="dg-inspector split-pane" data-role="inspector" aria-label="Inspector" hidden></aside>' +
+                    '<div class="dg-stage split-pane" data-role="stage" tabindex="0" role="region" aria-label="' + esc(T('diagrams.stage.label')) + '" aria-describedby="dg-keys-' + n + '"><div class="dg-canvas" data-role="canvas"></div></div>' +
+                    '<div class="split-handle dg-inspector-split" aria-label="' + esc(T('diagrams.inspector.resize')) + '" data-split-min="176"></div>' +
+                    '<aside class="dg-inspector split-pane" data-role="inspector" aria-label="' + esc(T('diagrams.inspector.label')) + '" hidden></aside>' +
                   '</div>' +
                   '</div>' +
-                  '<p class="dg-keys visually-hidden" id="dg-keys-' + n + '">In a D2 diagram, the arrow keys select a shape or a connection, Enter edits its label, F2 renames it, N adds a shape of the palette\'s kind, C connects the selected shape to another, Delete deletes it, and Escape goes back to the palette\'s Select. The Shape menu moves a shape into another.</p>' +
+                  '<p class="dg-keys visually-hidden" id="dg-keys-' + n + '">' + esc(T('diagrams.stage.keys')) + '</p>' +
                 '</div>' +
-                '<div class="split-handle dg-split" data-role="split" aria-label="Resize the Text" data-split-min="200" data-split-max="70%"></div>' +
+                '<div class="split-handle dg-split" data-role="split" aria-label="' + esc(T('diagrams.text.resize')) + '" data-split-min="200" data-split-max="70%"></div>' +
                 '<div class="dg-text split-pane code-surface" data-role="text"></div>' +
               '</div>' +
             '</div>' +
@@ -256,7 +272,7 @@
             try {
                 var state = hostState(d);
                 if (destroyed || !state.present) { return; }
-                if (state.disabled) { say(state.reason || d.label + ' is not available now.', true); return; }
+                if (state.disabled) { say(state.reason || T('diagrams.notice.commandUnavailable', { name: d.label }), true); return; }
                 await H.documentCommands.run(d.id, Object.assign(hostContext(), { selection: null, root: root, signal: lifetime.signal }));
             } catch (err) { if (!destroyed && !(err && err.name === 'AbortError')) { say(String(err && err.message || err), true); } }
             commandsChanged();
@@ -271,7 +287,7 @@
         var unwatchHostCommands = hostCommands.declared.length && H.documentCommands && typeof H.documentCommands.onChange === 'function' ? H.documentCommands.onChange(function () { if (!destroyed) { commandsChanged(); } }) : null;
         function current() { return tabs[active] || null; }
         function readOnly(t) { return !!(resources && t && t.path && t.resource && !resources.canWrite(t.resource)); }
-        function mutationWhy(t) { return readOnly(t || current()) ? 'This diagram is read-only. Use Save As to make an editable copy.' : null; }
+        function mutationWhy(t) { return readOnly(t || current()) ? T('diagrams.notice.readOnly') : null; }
         function requireEditable(t) { var reason = mutationWhy(t); if (reason) throw new Error(reason); }
         function stateString() {
             var t = current(), p = new URLSearchParams();
@@ -315,7 +331,7 @@
                 window.yavcMdEditor.codeSearch(CM),
                 CM.indentUnit.of('  '),
                 window.yavcMdEditor.codeTheme(CM), language(t.kind),
-                CM.EditorView.contentAttributes.of({ 'aria-label': 'The Diagram\'s Text' }),
+                CM.EditorView.contentAttributes.of({ 'aria-label': T('diagrams.text.label') }),
                 CM.linter(lintSource, { delay: DRAW_DELAY }), CM.lintGutter(),
                 CM.EditorView.updateListener.of(function (u) {
                     if (u.docChanged && !quiet) { textChanged(u.state.doc.toString()); }
@@ -338,7 +354,7 @@
             if (!cm || t !== current()) return;
             var locked = readOnly(t);
             root.setAttribute('data-read-only', String(locked));
-            if (t.settled && !t.settled.problems.length) el.state.textContent = locked ? 'Read-only' : 'Drawn';
+            if (t.settled && !t.settled.problems.length) el.state.textContent = locked ? T('diagrams.status.readOnly') : T('diagrams.status.drawn');
             cm.dispatch({ effects: [t.accessComp.reconfigure([CM.EditorState.readOnly.of(locked), CM.EditorView.editable.of(!locked), CM.EditorView.contentAttributes.of({ 'aria-readonly': String(locked), tabindex: '0' })]), lspComp.reconfigure(lsp && t.kind === 'canvas' ? lsp.extension('canvas', locked) : [])] });
             if (locked) { setTool(null); if (connecting) stopConnect(''); }
             if (t.cv && t.cv.refreshAccess) t.cv.refreshAccess();
@@ -420,7 +436,7 @@
         /* === The drawing ================================================== */
 
         function scheduleDraw() { clearTimeout(drawTimer); drawTimer = setTimeout(drawNow, DRAW_DELAY); }
-        function altOf(t) { return 'The diagram ' + (t.path ? baseName(t.path) : t.name); }
+        function altOf(t) { return T('diagrams.alt.diagram', { name: t.path ? baseName(t.path) : t.name }); }
         /* Draws the front tab's text. A mistake keeps the last good drawing,
            dimmed, with the site's notice above it saying what and where
            (decision 5). */
@@ -429,7 +445,7 @@
             var t = current();
             if (!t) { return Promise.resolve(); }
             var text = t.text, kind = t.kind, seq = ++drawSeq, flight = { tab: t, text: text, kind: kind };
-            el.state.textContent = 'Drawing…';
+            el.state.textContent = T('diagrams.status.drawing');
             var drawn = t.kind === 'd2'
                 ? d2().then(function (E) { return E.draw(t.place, text, { keep: true, report: false, alt: altOf(t) }); })
                 : t.kind === 'canvas' ? drawCanvas(t, text, function () { return seq === drawSeq && t === current() && t.text === text; })
@@ -467,13 +483,13 @@
             var stale = t.place.classList.contains('sc-diagram-stale');
             markStale(t, stale);
             if (p.length) {
-                var first = p[0], where = first.line > 0 ? 'Line ' + first.line + ': ' : '';
-                var more = p.length > 1 ? ' (and ' + (p.length - 1) + ' more)' : '';
-                window.yavcUtil.notice(el.body, 'The diagram could not be drawn. ' + where + first.message + more + (stale ? ' The drawing shown is the last one that worked.' : ''), 'problem');
-                el.state.textContent = p.length === 1 ? 'One mistake' : p.length + ' mistakes';
+                var first = p[0], detail = first.line > 0 ? T('diagrams.notice.problemAtLine', { line: first.line, message: first.message }) : first.message;
+                if (p.length > 1) { detail = T('diagrams.notice.problemAndMore', { detail: detail, count: p.length - 1 }); }
+                window.yavcUtil.notice(el.body, stale ? T('diagrams.notice.drawFailedStale', { detail: detail }) : T('diagrams.notice.drawFailed', { detail: detail }), 'problem');
+                el.state.textContent = p.length === 1 ? T('diagrams.status.mistakes.one') : T('diagrams.status.mistakes.other', { count: p.length });
             } else {
                 window.yavcUtil.notice(el.body, '');
-                el.state.textContent = readOnly(t) ? 'Read-only' : 'Drawn';
+                el.state.textContent = readOnly(t) ? T('diagrams.status.readOnly') : T('diagrams.status.drawn');
             }
             commandsChanged();
             renderInspector();
@@ -484,7 +500,7 @@
         function markStale(t, stale) {
             var pic = t.place.querySelector(':scope > img, :scope > svg, :scope > * > svg');
             if (!pic) { return; }
-            var name = altOf(t) + (stale ? ' (out of date)' : '');
+            var name = stale ? T('diagrams.alt.diagramStale', { name: t.path ? baseName(t.path) : t.name }) : altOf(t);
             if (pic.tagName.toLowerCase() === 'img') { pic.alt = name; } else { pic.setAttribute('aria-label', name); }
         }
         /* A Mermaid drawing's size, from its viewBox, for a picture of it. */
@@ -548,7 +564,7 @@
             var warning = got.problems.filter(function (p) { return p.warning; })[0];
             if (warning) { say(warning.message, 'warn'); }
             else if (!read.problems.length && t.cvPictureNotice) { t.cvPictureNotice = false; window.yavcUtil.notice(el.tabsEl, ''); }
-            else if (read.problems.length && read.said !== true) { read.said = true; t.cvPictureNotice = true; say(read.problems[0] + (read.problems.length > 1 ? ' ' + (read.problems.length - 1) + ' more could not be read.' : ''), 'warn'); }
+            else if (read.problems.length && read.said !== true) { read.said = true; t.cvPictureNotice = true; say(read.problems.length > 1 ? T('diagrams.notice.picturesMore', { first: read.problems[0], count: read.problems.length - 1 }) : read.problems[0], 'warn'); }
             if (isCurrent()) {
                 var svg = new DOMParser().parseFromString(out.svg, 'image/svg+xml').documentElement;
                 svg = document.importNode(svg, true);
@@ -608,11 +624,11 @@
             if (inlineText && inlineText.owner === t && inlineText.key === key) { inlineText.field.focus(); return; }
             finishInlineText(false);
             var editor = document.createElement('section'), field = document.createElement('textarea'), label = document.createElement('label'), controls = document.createElement('div'), help = document.createElement('span'), done = document.createElement('button');
-            editor.className = 'dg-inline-editor form-group'; editor.setAttribute('role', 'group'); editor.setAttribute('aria-label', 'Edit Shape Text');
+            editor.className = 'dg-inline-editor form-group'; editor.setAttribute('role', 'group'); editor.setAttribute('aria-label', T('diagrams.inlineEditor.label'));
             field.id = 'dg-inline-' + n + '-' + (++inlineNumber); field.className = 'form-input'; field.value = node.text; field.spellcheck = true;
-            label.className = 'form-label'; label.htmlFor = field.id; label.textContent = 'Text (Markdown)';
-            help.id = field.id + '-help'; help.className = 'form-help'; help.textContent = 'Enter adds a line. Escape finishes. Undo reverts typing.'; field.setAttribute('aria-describedby', help.id);
-            controls.className = 'hstack'; done.type = 'button'; done.className = 'btn btn-sm'; done.textContent = 'Done'; controls.append(help, done);
+            label.className = 'form-label'; label.htmlFor = field.id; label.textContent = T('diagrams.inlineEditor.text');
+            help.id = field.id + '-help'; help.className = 'form-help'; help.textContent = T('diagrams.inlineEditor.help'); field.setAttribute('aria-describedby', help.id);
+            controls.className = 'hstack'; done.type = 'button'; done.className = 'btn btn-sm'; done.textContent = T('common.done'); controls.append(help, done);
             editor.append(label, field, controls); el.stage.appendChild(editor);
             var entry = { owner: t, key: key, el: editor, field: field, value: node.text, session: inlineNumber, inputVersion: 0, writing: false }; inlineText = entry;
             done.addEventListener('click', function () { finishInlineText(true); });
@@ -652,28 +668,28 @@
             var t = current(), text = t.text, items = canvasItems(t), selected = canvasSelections(), filterId = 'dg-items-' + crypto.randomUUID();
             if(!window.pudlListbox)await loadScript((H.pudl || '/pudl/')+'pudl-listbox.js');
             if(destroyed || t!==current() || t.text!==text)return;
-            return window.yavcDialog.open({ title: 'Select Canvas Items', className: 'dg-item-dialog', signal: lifetime.signal,
-                body: '<div class="form-group"><label class="form-label" for="' + filterId + '">Find an Item</label><input type="search" class="form-input" id="' + filterId + '" data-item-filter></div><p class="form-help" data-selection-count aria-live="polite"></p><div class="listbox dg-item-list" data-listbox="multiple" data-listbox-rows="7" aria-label="Diagram Items">' + items.map(function (s, i) {
+            return window.yavcDialog.open({ title: T('diagrams.dialog.items.title'), className: 'dg-item-dialog', signal: lifetime.signal,
+                body: '<div class="form-group"><label class="form-label" for="' + filterId + '">' + esc(T('diagrams.dialog.items.find')) + '</label><input type="search" class="form-input" id="' + filterId + '" data-item-filter></div><p class="form-help" data-selection-count aria-live="polite"></p><div class="listbox dg-item-list" data-listbox="multiple" data-listbox-rows="7" aria-label="' + esc(T('diagrams.dialog.items.list')) + '">' + items.map(function (s, i) {
                 var checked = selected.some(function (x) { return x.id === s.id && x.kind === s.kind; });
                 var entry = s.kind === 'node' ? t.cvDoc.nodes.find(function (x) { return x.id === s.id; }) : t.cvDoc.edges.find(function (x) { return x.id === s.id; });
                 var label = entry && (entry.text || entry.label), caption = label ? String(label).replace(/\s+/g, ' ').slice(0, 100) : s.id;
-                return '<div class="listbox-row" data-item-row data-value="' + i + '" aria-selected="' + checked + '"><span class="listbox-title">' + esc(caption) + '</span><span class="listbox-detail">' + esc((s.kind === 'node' ? 'Node' : 'Connector') + ' · ' + s.id) + '</span></div>';
-            }).join('') + '</div><p class="form-help" data-no-items hidden>No matching items.</p>', buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Select', primary: true }],
+                return '<div class="listbox-row" data-item-row data-value="' + i + '" aria-selected="' + checked + '"><span class="listbox-title">' + esc(caption) + '</span><span class="listbox-detail">' + esc(s.kind === 'node' ? T('diagrams.dialog.items.detailNode', { id: s.id }) : T('diagrams.dialog.items.detailEdge', { id: s.id })) + '</span></div>';
+            }).join('') + '</div><p class="form-help" data-no-items hidden>' + esc(T('diagrams.dialog.items.none')) + '</p>', buttons: [{ id: 'cancel', label: T('common.cancel') }, { id: 'apply', label: T('common.select'), primary: true }],
                 onOpen: function (api) {
                     var list=api.body.querySelector('[data-listbox]');window.pudlListbox.enhance(api.body);
                     function refresh() {
                         var query = api.body.querySelector('[data-item-filter]').value.trim().toLowerCase(), visible = 0;
                         api.body.querySelectorAll('[data-item-row]').forEach(function (row) { row.hidden = !row.textContent.toLowerCase().includes(query); if (!row.hidden) visible++; });
                         api.body.querySelector('[data-no-items]').hidden = !!visible;
-                        api.body.querySelector('[data-selection-count]').textContent = window.pudlListbox.value(list).length + ' selected of ' + items.length + ' items';
+                        api.body.querySelector('[data-selection-count]').textContent = T('diagrams.dialog.items.count', { selected: window.pudlListbox.value(list).length, total: items.length });
                         window.pudlListbox.refresh(list);
                     }
                     api.body.addEventListener('input', refresh);api.body.addEventListener('pudl:listbox-change',refresh);refresh();
                 }, check: function (value, body) {
-                    if (value === 'apply' && (destroyed || t !== current() || t.text !== text)) { window.yavcUtil.notice(body, 'The diagram changed. Close and reopen this selection.', true); return true; }
+                    if (value === 'apply' && (destroyed || t !== current() || t.text !== text)) { window.yavcUtil.notice(body, T('diagrams.notice.changedSelection'), true); return true; }
                 } }).then(function (r) {
                 if (r.value !== 'apply' || destroyed || t !== current()) { return; }
-                if (t.text !== text) { say('The canvas changed while the selection dialog was open. Open it again to choose current items.', 'warn'); return; }
+                if (t.text !== text) { say(T('diagrams.notice.selectionStale'), 'warn'); return; }
                 t.cv.select(Array.from(r.body.querySelectorAll('[data-item-row][aria-selected="true"]')).map(function (e) { return items[Number(e.dataset.value)]; }));
             });
         }
@@ -699,7 +715,7 @@
             if (t !== current()) { return; }
             if (how === 'pointer') { el.stage.focus({ preventScroll: true }); }
             if (how !== 'cursor') {
-                say(canvasSelections().length > 1 ? 'Selected ' + canvasSelections().length + ' items.' : s ? 'Selected ' + s.kind + ' "' + s.id + '".' : '');
+                say(canvasSelections().length > 1 ? T('diagrams.notice.selectedItems', { count: canvasSelections().length }) : s ? (s.kind === 'node' ? T('diagrams.notice.selectedNode', { id: s.id }) : T('diagrams.notice.selectedEdge', { id: s.id })) : '');
                 var range = s && (t.cvRanges || []).find(function (r) { return r.id === s.id && r.kind === s.kind; });
                 if (range && cm && t.cvText === t.text) {
                     quiet = true;
@@ -737,7 +753,7 @@
                     return '<a data-d2-outline="' + esc(item.id) + '" href="' + esc(d2ItemURL(item.id)) + '" title="' + esc(item.id) + '"' + (nested ? ' aria-expanded="' + (!(t.outlineOpen && t.outlineOpen[item.id] === false)) + '"' : '') + '>' + optionGlyph(['', '', isConnection(item.id) ? 'yavc-connect' : 'square']) + '<span>' + esc(label) + '</span></a>';
                 }
                 function branch(parent, depth) { return (children.get(parent) || []).map(function (s) { var nested = depth < 64 && children.has(s.id); return '<li>' + link(s, nested) + (nested ? '<ul>' + branch(s.id, depth + 1) + '</ul>' : '') + '</li>'; }).join(''); }
-                el.outline.innerHTML = '<h3 class="dg-inspector-title">Outline</h3><ul class="tree" aria-label="Shapes and Connections">' + branch('', 0) + '</ul>';
+                el.outline.innerHTML = '<h3 class="dg-inspector-title">' + esc(T('diagrams.outline.title')) + '</h3><ul class="tree" aria-label="' + esc(T('diagrams.outline.treeLabel')) + '">' + branch('', 0) + '</ul>';
                 if (window.pudlTree) window.pudlTree.enhance(el.outline.querySelector('.tree'));
                 if (focused) { var back = Array.from(el.outline.querySelectorAll('[data-d2-outline]')).find(function (a) { return a.dataset.d2Outline === focused; }); if (back) back.focus({preventScroll:true}); }
             }
@@ -762,11 +778,11 @@
                 var focused = el.outline.contains(document.activeElement) ? document.activeElement.dataset.outline : null;
                 if (outlineOwner !== t) { outlineAnchor = null; }
                 outlineOwner = t; outlineText = t.cvText;
-                el.outline.innerHTML = '<h3 class="dg-inspector-title">Outline</h3><ul>' + items.map(function (s, i) {
+                el.outline.innerHTML = '<h3 class="dg-inspector-title">' + esc(T('diagrams.outline.title')) + '</h3><ul>' + items.map(function (s, i) {
                     var item = (s.kind === 'node' ? t.cvDoc.nodes : t.cvDoc.edges).find(function (x) { return x.id === s.id; });
                     var label = String(item.text || item.label || item.file || item.url || item.id).replace(/\s+/g, ' ').slice(0, 160);
-                    return '<li><button type="button" class="btn btn-sm" data-outline="' + i + '" aria-pressed="false" title="' + esc(s.kind + ' ' + s.id) + '">' + optionGlyph(['', '', s.kind === 'node' ? 'square' : 'yavc-connect']) + '<span>' + esc(label) + '</span></button></li>';
-                }).join('') + '</ul><p class="form-help">Ctrl or Command toggles items; Shift selects a range. Arrow keys move between rows.</p>';
+                    return '<li><button type="button" class="btn btn-sm" data-outline="' + i + '" aria-pressed="false" title="' + esc(s.kind === 'node' ? T('diagrams.outline.itemNode', { id: s.id }) : T('diagrams.outline.itemEdge', { id: s.id })) + '">' + optionGlyph(['', '', s.kind === 'node' ? 'square' : 'yavc-connect']) + '<span>' + esc(label) + '</span></button></li>';
+                }).join('') + '</ul><p class="form-help">' + esc(T('diagrams.outline.help')) + '</p>';
                 if (focused !== null) { var back = el.outline.querySelector('[data-outline="' + focused + '"]'); if (back) { back.focus({ preventScroll: true }); } }
             }
             el.outline.querySelectorAll('[data-outline]').forEach(function (button) {
@@ -823,34 +839,34 @@
         }
         function canvasWhy(needs) {
             var t = current(), s = canvasSelection();
-            if (!t || t.kind !== 'canvas') { return 'Open a canvas first.'; }
-            if (!t.cv || t.cvText !== t.text || (t.problems && t.problems.length)) { return 'Wait for a valid drawing before editing the canvas.'; }
-            if (needs && !s) { return 'Select a node or connector first.'; }
-            if (needs === 'nodes' && !canvasSelections().some(function (s) { return s.kind === 'node'; })) { return 'Select one or more nodes first.'; }
-            if ((needs === 'align' || needs === 'distribute') && (canvasSelections().some(function (s) { return s.kind !== 'node'; }) || canvasSelections().length < (needs === 'align' ? 2 : 3))) { return 'Select at least ' + (needs === 'align' ? 'two' : 'three') + ' nodes.'; }
-            if (needs === 'shape' && (canvasSelections().length !== 1 || !s || s.kind !== 'node')) { return 'Select one node first.'; }
-            if (needs === 'text' && (canvasSelections().length !== 1 || !s || s.kind !== 'node' || !t.cvDoc.nodes.some(function (n) { return n.id === s.id && n.type === 'text' && !window.yavcCanvas.isAnchor(n); }))) { return 'Select one text shape first.'; }
-            if (needs === 'edge' && (canvasSelections().length !== 1 || !s || s.kind !== 'edge')) { return 'Select one connector first.'; }
+            if (!t || t.kind !== 'canvas') { return T('diagrams.why.openCanvas'); }
+            if (!t.cv || t.cvText !== t.text || (t.problems && t.problems.length)) { return T('diagrams.why.waitValid'); }
+            if (needs && !s) { return T('diagrams.why.selectItem'); }
+            if (needs === 'nodes' && !canvasSelections().some(function (s) { return s.kind === 'node'; })) { return T('diagrams.why.selectNodes'); }
+            if ((needs === 'align' || needs === 'distribute') && (canvasSelections().some(function (s) { return s.kind !== 'node'; }) || canvasSelections().length < (needs === 'align' ? 2 : 3))) { return needs === 'align' ? T('diagrams.why.selectTwoNodes') : T('diagrams.why.selectThreeNodes'); }
+            if (needs === 'shape' && (canvasSelections().length !== 1 || !s || s.kind !== 'node')) { return T('diagrams.why.selectOneNode'); }
+            if (needs === 'text' && (canvasSelections().length !== 1 || !s || s.kind !== 'node' || !t.cvDoc.nodes.some(function (n) { return n.id === s.id && n.type === 'text' && !window.yavcCanvas.isAnchor(n); }))) { return T('diagrams.why.selectOneText'); }
+            if (needs === 'edge' && (canvasSelections().length !== 1 || !s || s.kind !== 'edge')) { return T('diagrams.why.selectOneConnector'); }
             return null;
         }
         async function canvasEdit(req, expected, strict, userEvent) {
             var t = current();
             try {
                 requireEditable(t);
-                if (!t || t.kind !== 'canvas' || (expected != null && expected !== t.text)) { throw new Error('The canvas changed before the edit finished. Try again on the current drawing.'); }
+                if (!t || t.kind !== 'canvas' || (expected != null && expected !== t.text)) { throw new Error(T('diagrams.error.canvasChangedBeforeEdit')); }
                 var J = window.yavcCanvas, M = window.yavcCanvasModel, got = J.read(t.text);
-                if (!got.doc) { throw new Error('Put the mistake in the canvas text right before editing the drawing.'); }
+                if (!got.doc) { throw new Error(T('diagrams.error.canvasNeedsFix')); }
                 var out = M.edit(got.doc, req);
                 if (out.text === t.text) { return out; }
                 var isEdge = out.doc.edges.some(function (x) { return x.id === out.key; }) && (req.op === 'connect' || req.op === 'reconnect' || req.kind === 'edge');
                 t.cvPending = { text: out.text, selection: out.selection || (out.key ? { kind: isEdge ? 'edge' : 'node', id: out.key } : null), from: JSON.stringify(canvasSelections()) };
                 replaceText(out.text, userEvent || 'input.canvas');
                 await drawNow();
-                if (t === current()) { say('Changed the canvas. Undo puts it back.'); }
+                if (t === current()) { say(T('diagrams.notice.canvasChanged')); }
                 return out;
             } catch (err) {
                 if (strict) { throw err; }
-                say('The canvas could not be changed. ' + err.message, 'problem');
+                say(T('diagrams.notice.canvasEditFailed', { message: err.message }), 'problem');
                 return null;
             }
         }
@@ -872,35 +888,35 @@
         function canvasAddPicture() {
             if (canvasWhy(false)) { return; }
             var t = current(), text = t.text, at = t.cv.centre();
-            window.yavcDialog.askText('Add a Picture', 'Path', '', {
-                signal: lifetime.signal, okLabel: 'Add', placeholder: 'icons/home.svg',
-                help: 'Give a PNG, JPEG, GIF, WebP or SVG file. Its path is from the folder this canvas is saved in, or begins with / or ~/.',
-                validate: function (v) { return t !== current() || t.text !== text ? 'The diagram changed. Close and reopen this form.' : !/\.(png|jpe?g|gif|webp|svg)$/i.test(v) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(v) || /\\/.test(v) ? 'Give the path of a PNG, JPEG, GIF, WebP or SVG file.' : null; }
+            window.yavcDialog.askText(T('diagrams.dialog.picture.title'), T('diagrams.dialog.picture.path'), '', {
+                signal: lifetime.signal, okLabel: T('common.add'), placeholder: 'icons/home.svg',
+                help: T('diagrams.dialog.picture.help'),
+                validate: function (v) { return t !== current() || t.text !== text ? T('diagrams.notice.changedForm') : !/\.(png|jpe?g|gif|webp|svg)$/i.test(v) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(v) || /\\/.test(v) ? T('diagrams.dialog.picture.invalid') : null; }
             }).then(function (v) { if (v != null && t === current()) { canvasEdit({ op: 'create', type: 'file', file: v, x: at.x, y: at.y }, text); } });
         }
         function canvasConnect() {
             if (canvasWhy('shape')) { return; }
             var t = current(), s = canvasSelection(), text = t.text;
             var targets = t.cvDoc.nodes.filter(function (x) { return x.id !== s.id && !window.yavcCanvas.isAnchor(x); }).map(function (x) { return x.id; });
-            if (!targets.length) { say('Add another shape before connecting.',true); return; }
-            window.yavcDialog.askText('Connect to a Node', 'Target Node', targets[0] || '', {
+            if (!targets.length) { say(T('diagrams.notice.connectNeedsShape'),true); return; }
+            window.yavcDialog.askText(T('diagrams.dialog.connect.title'), T('diagrams.dialog.connect.target'), targets[0] || '', {
                 signal:lifetime.signal, choices:targets.map(function (id) { var node=t.cvDoc.nodes.find(function (node) {return node.id===id;}); return [id,(node.text || node.label || id).replace(/\s+/g,' ').slice(0,100) + ' (' + id + ')']; }),
-                okLabel: 'Connect', help: 'Change either anchor in the Inspector after connecting.',
-                validate: function (v) { return t !== current() || t.text !== text ? 'The diagram changed. Close and reopen this form.' : targets.indexOf(v) < 0 ? 'Choose another node in this canvas.' : null; }
+                okLabel: T('diagrams.dialog.connect.ok'), help: T('diagrams.dialog.connect.help'),
+                validate: function (v) { return t !== current() || t.text !== text ? T('diagrams.notice.changedForm') : targets.indexOf(v) < 0 ? T('diagrams.dialog.connect.invalid') : null; }
             }).then(function (v) { if (v != null && t === current()) { canvasEdit({ op: 'connect', from: s.id, to: v }, text); } });
         }
         function canvasResize() {
             if (canvasWhy('shape')) { return; }
             var t = current(), s = canvasSelection(), text = t.text, node = t.cvDoc.nodes.find(function (x) { return x.id === s.id; });
             var prefix='dg-size-'+crypto.randomUUID(), values;
-            return window.yavcDialog.open({title:'Resize Shape',signal:lifetime.signal,
-                body:numberField(prefix+'-width','width','Width (px)',String(node.width),1,Number.MAX_SAFE_INTEGER)+numberField(prefix+'-height','height','Height (px)',String(node.height),1,Number.MAX_SAFE_INTEGER),
-                buttons:[{id:'cancel',label:'Cancel'},{id:'apply',label:'Resize',primary:true}],
+            return window.yavcDialog.open({title:T('diagrams.dialog.resize.title'),signal:lifetime.signal,
+                body:numberField(prefix+'-width','width',T('diagrams.dialog.resize.width'),String(node.width),1,Number.MAX_SAFE_INTEGER)+numberField(prefix+'-height','height',T('diagrams.dialog.resize.height'),String(node.height),1,Number.MAX_SAFE_INTEGER),
+                buttons:[{id:'cancel',label:T('common.cancel')},{id:'apply',label:T('diagrams.dialog.resize.ok'),primary:true}],
                 onOpen:function (api) {api.dialog.querySelector('form').noValidate=true;api.body.addEventListener('input',clearDialogNumberError,true);},
                 check:function (choice,body) {
-                    if(t!==current() || t.text!==text || readOnly(t)) { window.yavcUtil.notice(body,'The diagram changed. Close and reopen this form.',true);return true; }
+                    if(t!==current() || t.text!==text || readOnly(t)) { window.yavcUtil.notice(body,T('diagrams.notice.changedForm'),true);return true; }
                     values={};var invalid=[];
-                    ['width','height'].forEach(function (key) {var input=body.querySelector('[data-set="'+key+'"]'),target=visibleField(input),value=Number(input.value);values[key]=value;var bad=target.getAttribute('aria-invalid')==='true'||!Number.isSafeInteger(value)||value<1;markField(input,bad?'Enter a positive whole number.':null);if(bad){input.dataset.dialogNumberError='true';invalid.push(target);}});
+                    ['width','height'].forEach(function (key) {var input=body.querySelector('[data-set="'+key+'"]'),target=visibleField(input),value=Number(input.value);values[key]=value;var bad=target.getAttribute('aria-invalid')==='true'||!Number.isSafeInteger(value)||value<1;markField(input,bad?T('diagrams.dialog.resize.invalid'):null);if(bad){input.dataset.dialogNumberError='true';invalid.push(target);}});
                     if(invalid.length)invalid[0].focus();return invalid.length>0;
                 }
             }).then(function (answer) {if(answer.value==='apply' && t===current() && t.text===text)canvasEdit({op:'resize',key:s.id,width:values.width,height:values.height},text);});
@@ -910,25 +926,25 @@
             var t = current(), s = canvasSelection(), text = t.text, J = window.yavcCanvas;
             var edge = t.cvDoc.edges.find(function (e) { return e.id === s.id; }), node = t.cvDoc.nodes.find(function (x) { return x.id === edge[end + 'Node']; });
             var route = J.route(edge, t.cvDoc.nodes), point = route.points[end === 'from' ? 0 : route.points.length - 1], p = 'dg-end-' + n + '-';
-            var options = [['', 'Free Point']].concat(t.cvDoc.nodes.filter(function (x) { return !J.isAnchor(x); }).map(function (x) { return [x.id, x.id]; }));
-            var body = selectField(p + 'node', 'target', 'Attach To', J.isAnchor(node) ? '' : node.id, options) +
-                selectField(p + 'side', 'side', 'Anchor', J.automatic(edge,end) ? '' : edge[end + 'Side'], [['', 'Automatic'], ['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']]) +
+            var options = [['', T('diagrams.dialog.reconnect.freePoint')]].concat(t.cvDoc.nodes.filter(function (x) { return !J.isAnchor(x); }).map(function (x) { return [x.id, x.id]; }));
+            var body = selectField(p + 'node', 'target', T('diagrams.dialog.reconnect.attach'), J.isAnchor(node) ? '' : node.id, options) +
+                selectField(p + 'side', 'side', T('diagrams.dialog.reconnect.anchor'), J.automatic(edge,end) ? '' : edge[end + 'Side'], [['', T('common.automatic')], ['top', T('common.top')], ['right', T('common.right')], ['bottom', T('common.bottom')], ['left', T('common.left')]]) +
                 numberField(p + 'x', 'x', 'X', String(Math.round(point[0])), null, null) +
                 numberField(p + 'y', 'y', 'Y', String(Math.round(point[1])), null, null) +
-                '<p class="form-help">Automatic chooses the nearest side as the shapes move. Free Point places the endpoint at X and Y.</p>';
+                '<p class="form-help">' + esc(T('diagrams.dialog.reconnect.help')) + '</p>';
             function read(body) {
                 var get = function (k) { return body.querySelector('[data-set="' + k + '"]').value; };
                 return { op: 'reconnect', kind: 'edge', key: s.id, end: end, node: get('target') || null, side: get('target') ? get('side') || null : null, x: get('x') === '' ? NaN : Number(get('x')), y: get('y') === '' ? NaN : Number(get('y')) };
             }
-            return window.yavcDialog.open({ title: end === 'from' ? 'Reconnect the Start' : 'Reconnect the End', body: body, signal:lifetime.signal,
-                buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: 'Reconnect', primary: true }],
+            return window.yavcDialog.open({ title: end === 'from' ? T('diagrams.dialog.reconnect.titleStart') : T('diagrams.dialog.reconnect.titleEnd'), body: body, signal:lifetime.signal,
+                buttons: [{ id: 'cancel', label: T('common.cancel') }, { id: 'apply', label: T('diagrams.dialog.reconnect.ok'), primary: true }],
                 check: function (value, body) {
-                    if(t!==current() || t.text!==text || readOnly(t)) {window.yavcUtil.notice(body,'The diagram changed. Close and reopen this form.',true);return true;}
+                    if(t!==current() || t.text!==text || readOnly(t)) {window.yavcUtil.notice(body,T('diagrams.notice.changedForm'),true);return true;}
                     var req = read(body);
                     var invalid = [];
                     ['x', 'y'].forEach(function (k) {
                         var field = body.querySelector('[data-set="' + k + '"]'), bad = !req.node && (visibleField(field).getAttribute('aria-invalid')==='true'||!Number.isSafeInteger(req[k]));
-                        markField(field, bad ? 'Give a whole-number coordinate within the safe numeric range.' : null);
+                        markField(field, bad ? T('diagrams.dialog.reconnect.invalidCoordinate') : null);
                         if(bad)field.dataset.dialogNumberError='true';
                         if (bad) { invalid.push(field); }
                     });
@@ -957,7 +973,7 @@
         function canvasCopy() {
             if (canvasWhy('shape')) { return; }
             var t = current(), s = canvasSelection(), fragment = window.yavcCanvasModel.fragment(t.cvDoc, s.id, s.kind);
-            return window.yavcUtil.clipboard.writeText(window.yavcCanvas.write(fragment)).then(function () { say('Copied the node and its contained nodes.'); }, function (err) { say('The selection could not be copied. ' + err.message, 'problem'); });
+            return window.yavcUtil.clipboard.writeText(window.yavcCanvas.write(fragment)).then(function () { say(T('diagrams.notice.copied')); }, function (err) { say(T('diagrams.notice.copyFailed', { message: err.message }), 'problem'); });
         }
         async function canvasPaste() {
             if (canvasWhy(false)) { return; }
@@ -966,7 +982,7 @@
                 var clip = await window.yavcUtil.clipboard.readText();
                 if (t !== current()) { return; }
                 await canvasEdit({ op: 'paste', text: clip }, text);
-            } catch (err) { say('The selection could not be pasted. ' + err.message, 'problem'); }
+            } catch (err) { say(T('diagrams.notice.pasteFailed', { message: err.message }), 'problem'); }
         }
         var NUMBER_RANGES = { lineWidth: [1, 8], fontSize: [6, 200], padding: [0, 64], radius: [0, 1000], lineHeight: [0.8, 3, 0.05] };
         /* The choices for a rectangle's outlined sides: Default, which leaves
@@ -974,6 +990,13 @@
            drawn, then every combination, each written in one order. */
         var SIDE_ORDER = ['top', 'right', 'bottom', 'left'];
         var SIDE_CHOICES = [['', 'Default'], ['top,right,bottom,left', 'All'], ['none', 'None']];
+        /* The labels of the choices above and of the tables at the top, in the language of the window: call after the helper is ready and on each change of language. */
+        function relabelAll() {
+            relabelTables();
+            SIDE_CHOICES.forEach(function (c) {
+                c[1] = c[0] === '' ? T('diagrams.option.default') : c[0] === 'top,right,bottom,left' ? T('diagrams.option.all') : c[0] === 'none' ? T('diagrams.option.none') : c[0].split(',').map(function (side) { return T('common.' + side); }).join(', ');
+            });
+        }
         for (var sideSet = 1; sideSet < 15; sideSet++) {
             var chosenSides = SIDE_ORDER.filter(function (side, at) { return sideSet & (1 << at); });
             SIDE_CHOICES.push([chosenSides.join(','), chosenSides.map(function (side) { return side.charAt(0).toUpperCase() + side.slice(1); }).join(', ')]);
@@ -984,14 +1007,14 @@
            the single value it takes the place of. A group is closed until a person
            opens it, and stays as they left it while the Inspector is drawn again. */
         var PARTS = {
-            paddingSides: { title: 'Padding by Side', single: 'padding', fallback: 8, min: 0, max: 64, whole: true, names: ['Top', 'Right', 'Bottom', 'Left'], help: function (base) { return 'An empty side shows the value it will use, ' + base + ', which is Text Padding or 8 where that is empty. Setting one side fixes the others at those values until Clear.'; } },
-            radiusCorners: { title: 'Radius by Corner', single: 'radius', fallback: 0, min: 0, max: 1000, whole: false, names: ['Top Left', 'Top Right', 'Bottom Right', 'Bottom Left'], help: function (base) { return 'An empty corner shows the value it will use, ' + base + ', which is Corner Radius or 0 where that is empty. Setting one corner fixes the others at those values until Clear.'; } }
+            paddingSides: { title: function () { return T('diagrams.parts.padding.title'); }, single: 'padding', fallback: 8, min: 0, max: 64, whole: true, names: function () { return [T('common.top'), T('common.right'), T('common.bottom'), T('common.left')]; }, help: function (base) { return T('diagrams.parts.padding.help', { base: base }); } },
+            radiusCorners: { title: function () { return T('diagrams.parts.radius.title'); }, single: 'radius', fallback: 0, min: 0, max: 1000, whole: false, names: function () { return [T('diagrams.corner.topLeft'), T('diagrams.corner.topRight'), T('diagrams.corner.bottomRight'), T('diagrams.corner.bottomLeft')]; }, help: function (base) { return T('diagrams.parts.radius.help', { base: base }); } }
         };
         var partsOpen = {};
         function partsOf(item, group) { var a = item && item.yavc && item.yavc[group]; return Array.isArray(a) && a.length === 4 ? a : null; }
         function partAllowed(def, v) { return Number.isFinite(v) && v >= def.min && v <= def.max && (!def.whole || Number.isInteger(v)); }
         function partField(id, group, index, label, value, mixed, def, helpId, base) {
-            return field(id, label, '<span class="number-field"><input class="form-input" type="number" step="' + (def.whole ? '1' : 'any') + '" min="' + def.min + '" max="' + def.max + '" id="' + id + '" data-part="' + group + '" data-index="' + index + '" data-was="' + esc(mixed ? '' : value) + '" value="' + esc(mixed ? '' : value) + '" aria-describedby="' + helpId + '"' + (mixed ? ' data-mixed="true" placeholder="Mixed"' : value === '' ? ' placeholder="' + esc(base) + '"' : '') + '></span>');
+            return field(id, label, '<span class="number-field"><input class="form-input" type="number" step="' + (def.whole ? '1' : 'any') + '" min="' + def.min + '" max="' + def.max + '" id="' + id + '" data-part="' + group + '" data-index="' + index + '" data-was="' + esc(mixed ? '' : value) + '" value="' + esc(mixed ? '' : value) + '" aria-describedby="' + helpId + '"' + (mixed ? ' data-mixed="true" placeholder="' + esc(T('common.mixed')) + '"' : value === '' ? ' placeholder="' + esc(base) + '"' : '') + '></span>');
         }
         function partsHtml(group, entries, prefix) {
             var def = PARTS[group], arrays = entries.map(function (e) { return partsOf(e.item, group); });
@@ -999,16 +1022,16 @@
             /* What an empty field will take, which it shows: the single value where every item has one, else the default. */
             var singles = entries.map(function (e) { var v = e.item.yavc && e.item.yavc[def.single]; return v == null ? NaN : v; });
             var base = String(singles.every(function (v) { return v === singles[0]; }) && partAllowed(def, singles[0]) ? singles[0] : def.fallback);
-            var summary = same ? (arrays[0] ? arrays[0].join(', ') : 'Not set') : 'Mixed', bodyId = prefix + group + '-body', titleId = prefix + group + '-title', helpId = prefix + group + '-help';
-            var fields = def.names.map(function (name, i) {
+            var summary = same ? (arrays[0] ? arrays[0].join(', ') : T('common.notSet')) : T('common.mixed'), bodyId = prefix + group + '-body', titleId = prefix + group + '-title', helpId = prefix + group + '-help';
+            var fields = def.names().map(function (name, i) {
                 var cells = arrays.map(function (a) { return a ? String(a[i]) : ''; });
                 var mixed = cells.some(function (c) { return c !== cells[0]; });
                 return partField(prefix + group + '-' + i, group, i, name, cells[0], mixed, def, helpId, base);
             }).join('');
             return '<section class="card disclosure dg-parts" id="' + prefix + group + '-group" data-parts="' + group + '" aria-labelledby="' + titleId + '"><div class="card-head"><button type="button" class="card-toggle" aria-expanded="' + !!partsOpen[group] + '" aria-controls="' + bodyId + '"></button>' +
-                '<h4 class="card-title" id="' + titleId + '">' + def.title + '</h4><span class="card-summary">' + esc(summary) + '</span></div>' +
+                '<h4 class="card-title" id="' + titleId + '">' + esc(def.title()) + '</h4><span class="card-summary">' + esc(summary) + '</span></div>' +
                 '<div class="card-body" id="' + bodyId + '" role="group" aria-labelledby="' + titleId + '">' + fields + '<p class="form-help" id="' + helpId + '">' + esc(def.help(base)) + '</p></div>' +
-                '<div class="card-actions"><button type="button" class="btn btn-sm" id="' + prefix + group + '-clear" aria-label="Clear ' + def.title + '" data-parts-clear="' + group + '"' + (arrays.every(function (a) { return !a; }) ? ' disabled' : '') + '>Clear</button></div></section>';
+                '<div class="card-actions"><button type="button" class="btn btn-sm" id="' + prefix + group + '-clear" aria-label="' + esc(T('diagrams.parts.clear', { title: def.title() })) + '" data-parts-clear="' + group + '"' + (arrays.every(function (a) { return !a; }) ? ' disabled' : '') + '>' + esc(T('common.clear')) + '</button></div></section>';
         }
         function renderCanvasInspector(t) {
             renderOutline();
@@ -1032,7 +1055,7 @@
             var properties = entries.map(function (e) { return window.yavcCanvasModel.properties(e.item, e.kind); }).reduce(function (a, b) { return a.filter(function (k) { return b.indexOf(k) >= 0; }); });
             var p = 'dg-cv-in-' + n + '-';
             fontWanted = {};
-            var html = '<h3 class="dg-inspector-title" tabindex="-1">' + (selected.length > 1 ? selected.length + ' Items' : selected[0].kind === 'node' ? 'Node' : 'Connector') + '</h3><p class="dg-inspector-id">' + esc(selected.map(function (s) { return s.id; }).join(', ')) + '</p>';
+            var html = '<h3 class="dg-inspector-title" tabindex="-1">' + (selected.length > 1 ? esc(T('diagrams.inspector.items', { count: selected.length })) : selected[0].kind === 'node' ? esc(T('diagrams.inspector.node')) : esc(T('diagrams.inspector.connector'))) + '</h3><p class="dg-inspector-id">' + esc(selected.map(function (s) { return s.id; }).join(', ')) + '</p>';
             var defaults = { shape: 'rectangle', line: 'solid', lineWidth: 2, route: 'elbow' };
             function value(e, k) {
                 var ext = e.item.yavc || {};
@@ -1050,7 +1073,7 @@
                 var control;
                 if (type === 'segments') { control = segmentField(id, k, label, v, options); }
                 else if (type === 'picker') { control = pickerField(id, k, label, v, options); }
-                else if (type === 'select') { control = selectField(id, k, label, mixed ? '__mixed__' : v, mixed ? [['__mixed__', 'Mixed']].concat(options) : options); }
+                else if (type === 'select') { control = selectField(id, k, label, mixed ? '__mixed__' : v, mixed ? [['__mixed__', T('common.mixed')]].concat(options) : options); }
                 else if (type === 'number') { var range = NUMBER_RANGES[k] || [k === 'x' || k === 'y' ? null : 1, null]; control = numberField(id, k, label, v || '', range[0], range[1], range[2]); }
                 else if (type === 'text') { control = field(id, label, '<textarea class="form-textarea dg-grow" id="' + id + '" data-set="' + k + '" data-was="' + esc(v || '') + '" rows="3">' + esc(v || '') + '</textarea>'); }
                 else if (type === 'font') { control = fontField('node', id, k, label, v, mixed); }
@@ -1058,41 +1081,41 @@
                     var pal = canvasPalette(t.place, window.yavcCanvas), resolved = /^[1-6]$/.test(v || '') ? pal.presets[Number(v) - 1] : /^#[a-f0-9]{3}$/i.test(v || '') ? v.replace(/([a-f0-9])/ig, '$1$1').replace('##', '#') : v;
                     var box = (t.cvColors || []).find(function (b) { return b.id === selected[0].id; });
                     var fallback = box && box.colors && (k === 'fillColor' ? box.colors.fill : k === 'strokeColor' ? box.colors.stroke : k === 'textColor' ? box.text && box.text.color : null);
-                    control = colourField(id, k, label, v || '', resolved || fallback || (k === 'fillColor' ? pal.surface : k === 'tint' ? null : pal.line), k === 'tint' ? 'No tint' : k === 'textColor' ? 'Automatic' : null) + '<div class="hstack dg-color-presets" id="' + id + '-presets" role="group" aria-label="' + esc(label) + ' Presets">' + pal.presets.map(function (c, i) {
-                        var name = ['Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Purple'][i];
-                        return '<button type="button" class="btn btn-sm" data-set="' + esc(k) + '" value="' + (i + 1) + '" data-was="' + esc(mixed ? '__mixed__' : v) + '" aria-label="' + name + '" title="' + name + '"><span class="dg-color-dot" style="background:' + esc(c) + '" aria-hidden="true"></span></button>';
-                    }).join('') + '<button type="button" class="btn btn-sm" data-set="' + esc(k) + '" value="" title="' + (k === 'color' ? 'Theme Default' : k === 'tint' ? 'No Tint' : k === 'textColor' ? 'Choose a Readable Color Automatically' : 'Use the Coordinated Color') + '" data-was="' + esc(mixed ? '__mixed__' : v) + '">Default</button></div>';
+                    control = colourField(id, k, label, v || '', resolved || fallback || (k === 'fillColor' ? pal.surface : k === 'tint' ? null : pal.line), k === 'tint' ? T('diagrams.color.noTintPlaceholder') : k === 'textColor' ? T('common.automatic') : null) + '<div class="hstack dg-color-presets" id="' + id + '-presets" role="group" aria-label="' + esc(T('diagrams.color.presets', { label: label })) + '">' + pal.presets.map(function (c, i) {
+                        var name = T('diagrams.color.' + ['red', 'orange', 'yellow', 'green', 'cyan', 'purple'][i]);
+                        return '<button type="button" class="btn btn-sm" data-set="' + esc(k) + '" value="' + (i + 1) + '" data-was="' + esc(mixed ? '__mixed__' : v) + '" aria-label="' + esc(name) + '" title="' + esc(name) + '"><span class="dg-color-dot" style="background:' + esc(c) + '" aria-hidden="true"></span></button>';
+                    }).join('') + '<button type="button" class="btn btn-sm" data-set="' + esc(k) + '" value="" title="' + esc(k === 'color' ? T('diagrams.color.themeDefault') : k === 'tint' ? T('diagrams.color.noTint') : k === 'textColor' ? T('diagrams.color.autoReadable') : T('diagrams.color.coordinated')) + '" data-was="' + esc(mixed ? '__mixed__' : v) + '">' + esc(T('diagrams.option.default')) + '</button></div>';
                 } else { control = textField(id, k, label, v); }
-                if (mixed && type !== 'segments' && type !== 'picker' && type !== 'font') { control = control.replace(/data-was="[^"]*"/g, 'data-mixed="true" data-was=""').replace(/ placeholder="[^"]*"/g, '').replace(/<(input|textarea)\b/g, '<$1 placeholder="Mixed"'); control += '<p class="form-help" id="' + id + '-mixed">Mixed values</p>'; }
+                if (mixed && type !== 'segments' && type !== 'picker' && type !== 'font') { control = control.replace(/data-was="[^"]*"/g, 'data-mixed="true" data-was=""').replace(/ placeholder="[^"]*"/g, '').replace(/<(input|textarea)\b/g, function (m, tag) { return '<' + tag + ' placeholder="' + esc(T('common.mixed')) + '"'; }); control += '<p class="form-help" id="' + id + '-mixed">' + esc(T('diagrams.inspector.mixedValues')) + '</p>'; }
                 html += control;
             }
-            add('text', 'Text', 'text'); add('label', 'Label');
+            add('text', T('diagrams.field.text'), 'text'); add('label', T('diagrams.field.label'));
             var styleNames = Object.keys((t.cvDoc.yavc && t.cvDoc.yavc.styles) || {});
-            if (styleNames.length && selected.every(function (s) { return s.kind === 'node'; })) { add('style', 'Style', 'select', [['', 'None']].concat(styleNames.map(function (name) { return [name, name]; }))); }
-            add('shape', 'Shape', 'select', [['rectangle', 'Rectangle'], ['rounded', 'Rounded Rectangle']].concat(PALETTE.filter(function (x) { return x[0] !== 'rectangle' && x[0] !== 'rounded'; })));
-            add('textAlign', 'Horizontal Alignment', 'segments', [['', 'Default', 'yavc-align-default'], ['left', 'Left', 'yavc-align-left'], ['center', 'Center', 'yavc-align-center'], ['right', 'Right', 'yavc-align-right']]);
-            add('textVerticalAlign', 'Vertical Alignment', 'segments', [['', 'Default', 'yavc-align-default'], ['top', 'Top', 'yavc-align-top'], ['middle', 'Middle', 'yavc-align-middle'], ['bottom', 'Bottom', 'yavc-align-bottom']]);
-            ['x', 'y', 'width', 'height'].forEach(function (k) { add(k, k === 'x' ? 'X' : k === 'y' ? 'Y' : k === 'width' ? 'Width' : 'Height', 'number'); });
-            add('color', 'Color', 'color'); add('line', 'Line Style', 'segments', [['solid', 'Solid', 'yavc-line-solid'], ['dashed', 'Dashed', 'yavc-line-dashed'], ['dotted', 'Dotted', 'yavc-line-dotted']]); add('lineWidth', 'Line Width', 'number');
-            add('fillColor', 'Fill Color', 'color'); add('noFill', 'Fill', 'select', [['', 'Default'], ['false', 'Filled'], ['true', 'No Fill']]); add('strokeColor', 'Outline Color', 'color');
-            add('radius', 'Corner Radius', 'number');
+            if (styleNames.length && selected.every(function (s) { return s.kind === 'node'; })) { add('style', T('diagrams.field.style'), 'select', [['', T('diagrams.option.none')]].concat(styleNames.map(function (name) { return [name, name]; }))); }
+            add('shape', T('diagrams.field.shape'), 'select', [['rectangle', T('diagrams.palette.rectangle')], ['rounded', T('diagrams.palette.rounded')]].concat(PALETTE.filter(function (x) { return x[0] !== 'rectangle' && x[0] !== 'rounded'; })));
+            add('textAlign', T('diagrams.field.horizontalAlignment'), 'segments', [['', T('diagrams.option.default'), 'yavc-align-default'], ['left', T('common.left'), 'yavc-align-left'], ['center', T('diagrams.option.center'), 'yavc-align-center'], ['right', T('common.right'), 'yavc-align-right']]);
+            add('textVerticalAlign', T('diagrams.field.verticalAlignment'), 'segments', [['', T('diagrams.option.default'), 'yavc-align-default'], ['top', T('common.top'), 'yavc-align-top'], ['middle', T('diagrams.option.middle'), 'yavc-align-middle'], ['bottom', T('common.bottom'), 'yavc-align-bottom']]);
+            ['x', 'y', 'width', 'height'].forEach(function (k) { add(k, k === 'x' ? 'X' : k === 'y' ? 'Y' : k === 'width' ? T('diagrams.field.width') : T('diagrams.field.height'), 'number'); });
+            add('color', T('diagrams.field.color'), 'color'); add('line', T('diagrams.field.lineStyle'), 'segments', [['solid', T('diagrams.dash.solid'), 'yavc-line-solid'], ['dashed', T('diagrams.dash.dashed'), 'yavc-line-dashed'], ['dotted', T('diagrams.dash.dotted'), 'yavc-line-dotted']]); add('lineWidth', T('diagrams.field.lineWidth'), 'number');
+            add('fillColor', T('diagrams.field.fillColor'), 'color'); add('noFill', T('diagrams.field.fill'), 'select', [['', T('diagrams.option.default')], ['false', T('diagrams.option.filled')], ['true', T('diagrams.option.noFill')]]); add('strokeColor', T('diagrams.field.outlineColor'), 'color');
+            add('radius', T('diagrams.field.cornerRadius'), 'number');
             if (properties.indexOf('radiusCorners') >= 0) { html += partsHtml('radiusCorners', entries, p); }
-            add('outlineSides', 'Outlined Sides', 'select', SIDE_CHOICES);
-            add('outlinePosition', 'Outline Position', 'select', [['', 'Default'], ['center', 'On the Edge'], ['inside', 'Inside the Edge']]);
-            add('textColor', 'Text Color', 'color'); add('fontSize', 'Font Size', 'number');
-            add('fontWeight', 'Font Weight', 'select', [['', 'Default'], ['100', 'Thin'], ['200', 'Extra Light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']]);
-            add('fontFamily', 'Font', 'font'); add('padding', 'Text Padding', 'number');
+            add('outlineSides', T('diagrams.field.outlinedSides'), 'select', SIDE_CHOICES);
+            add('outlinePosition', T('diagrams.field.outlinePosition'), 'select', [['', T('diagrams.option.default')], ['center', T('diagrams.option.onEdge')], ['inside', T('diagrams.option.insideEdge')]]);
+            add('textColor', T('diagrams.field.textColor'), 'color'); add('fontSize', T('diagrams.field.fontSize'), 'number');
+            add('fontWeight', T('diagrams.field.fontWeight'), 'select', [['', T('diagrams.option.default')], ['100', T('diagrams.weight.thin')], ['200', T('diagrams.weight.extraLight')], ['300', T('diagrams.weight.light')], ['400', T('diagrams.weight.regular')], ['500', T('diagrams.weight.medium')], ['600', T('diagrams.weight.semibold')], ['700', T('diagrams.weight.bold')], ['800', T('diagrams.weight.extraBold')], ['900', T('diagrams.weight.black')]]);
+            add('fontFamily', T('diagrams.field.font'), 'font'); add('padding', T('diagrams.field.textPadding'), 'number');
             if (properties.indexOf('paddingSides') >= 0) { html += partsHtml('paddingSides', entries, p); }
-            add('lineHeight', 'Line Height', 'number');
-            add('tint', 'Tint', 'color'); add('fit', 'Picture Fit', 'select', [['', 'Default'], ['contain', 'Contain'], ['cover', 'Cover'], ['stretch', 'Stretch']]);
-            add('route', 'Route', 'segments', [['elbow', 'Elbow', 'yavc-route-elbow'], ['straight', 'Straight', 'yavc-route-straight'], ['curve', 'Curve', 'yavc-route-curve']]);
-            var heads = [['none', 'None'], ['arrow', 'Arrow'], ['triangle', 'Triangle'], ['diamond', 'Diamond'], ['circle', 'Circle'], ['box', 'Box'], ['cross', 'Cross'], ['cf-one', 'One'], ['cf-one-required', 'Exactly One'], ['cf-many', 'Many'], ['cf-many-required', 'One or More']];
+            add('lineHeight', T('diagrams.field.lineHeight'), 'number');
+            add('tint', T('diagrams.field.tint'), 'color'); add('fit', T('diagrams.field.pictureFit'), 'select', [['', T('diagrams.option.default')], ['contain', T('diagrams.option.contain')], ['cover', T('diagrams.option.cover')], ['stretch', T('diagrams.option.stretch')]]);
+            add('route', T('diagrams.field.route'), 'segments', [['elbow', T('diagrams.route.elbow'), 'yavc-route-elbow'], ['straight', T('diagrams.route.straight'), 'yavc-route-straight'], ['curve', T('diagrams.route.curve'), 'yavc-route-curve']]);
+            var heads = [['none', T('diagrams.head.none')], ['arrow', T('diagrams.head.arrow')], ['triangle', T('diagrams.head.triangle')], ['diamond', T('diagrams.head.diamond')], ['circle', T('diagrams.head.circle')], ['box', T('diagrams.head.box')], ['cross', T('diagrams.head.cross')], ['cf-one', T('diagrams.head.one')], ['cf-one-required', T('diagrams.head.exactlyOne')], ['cf-many', T('diagrams.head.many')], ['cf-many-required', T('diagrams.head.oneOrMore')]];
             heads = heads.map(function (h) { return h.concat('yavc-head-' + h[0]); });
-            add('fromHead', 'Start Head', 'picker', heads); add('toHead', 'End Head', 'picker', heads);
-            var sides = [['', 'Automatic'], ['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']];
-            add('fromSide', 'Start Side', 'select', sides); add('toSide', 'End Side', 'select', sides);
-            if (selected.length === 1 && selected[0].kind === 'edge') { html += '<fieldset class="form-fieldset"><legend>Endpoints</legend><div class="hstack"><button type="button" class="btn btn-sm" data-command="cv-reconnect-start"></button><button type="button" class="btn btn-sm" data-command="cv-reconnect-end"></button></div></fieldset>'; }
-            var drawn = (blocked ? '<p class="form-help">Put the canvas text right before changing these settings.</p>' : '') + '<fieldset class="dg-inspector-fields" data-inspector="item"' + (blocked ? ' disabled' : '') + '>' + html + '</fieldset>';
+            add('fromHead', T('diagrams.field.startHead'), 'picker', heads); add('toHead', T('diagrams.field.endHead'), 'picker', heads);
+            var sides = [['', T('common.automatic')], ['top', T('common.top')], ['right', T('common.right')], ['bottom', T('common.bottom')], ['left', T('common.left')]];
+            add('fromSide', T('diagrams.field.startSide'), 'select', sides); add('toSide', T('diagrams.field.endSide'), 'select', sides);
+            if (selected.length === 1 && selected[0].kind === 'edge') { html += '<fieldset class="form-fieldset"><legend>' + esc(T('diagrams.inspector.endpoints')) + '</legend><div class="hstack"><button type="button" class="btn btn-sm" data-command="cv-reconnect-start"></button><button type="button" class="btn btn-sm" data-command="cv-reconnect-end"></button></div></fieldset>'; }
+            var drawn = (blocked ? '<p class="form-help">' + esc(T('diagrams.inspector.blocked')) + '</p>' : '') + '<fieldset class="dg-inspector-fields" data-inspector="item"' + (blocked ? ' disabled' : '') + '>' + html + '</fieldset>';
             var itemsKey = (t.inspectorSerial || (t.inspectorSerial = ++inspectorSerial)) + '|' + JSON.stringify(selected);
             var wasInside = el.inspector.contains(document.activeElement), wasField = wasInside ? document.activeElement : null;
             if (inspectedItems !== null && el.inspector.querySelector(':scope > fieldset[data-inspector="item"]')) {
