@@ -2,6 +2,7 @@
 /* A bounded static JSON Canvas image for document and slide surfaces. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     var here = new URL('.', document.currentScript.src), loading = null, owners = new WeakMap(), count = 0;
     var palette = Object.freeze({text:'#202124',muted:'#5f6368',line:'#5f6368',surface:'#ffffff',bg:'#ffffff',accent:'#1f5fbf',presets:['#c62828','#c25a00','#9a7b00','#2e7d32','#00838f','#7b3fc4']});
     function library() {
@@ -23,27 +24,27 @@
         var J = await library();
         if (!place.isConnected || owners.get(place) !== token) return null;
         var parsed = J.read(source), problem = parsed.problems.find(function (p) { return !p.warning; });
-        if (!parsed.doc || problem) throw new Error(problem ? problem.message : 'The canvas could not be read.');
+        if (!parsed.doc || problem) throw new Error(problem ? problem.message : tr('diagrams.kit.canvasUnreadable', null, 'The canvas could not be read.'));
         var read = { pictures: {}, problems: [] };
         if (parsed.doc.nodes.some(J.isPicture)) {
             read = await (await pictureReader()).collect(parsed.doc, options && options.pictures, { signal: options && options.signal, canvas: J });
             if (!place.isConnected || owners.get(place) !== token) return null;
         }
-        var out = J.render(parsed.doc, {palette:palette,pad:24,title:'Embedded canvas diagram',pictures:read.pictures});
-        if (!Number.isFinite(out.width) || !Number.isFinite(out.height) || out.width > 32768 || out.height > 32768 || out.svg.length > 16 * 1024 * 1024) throw new Error('This canvas is too large to embed. Open it in Diagrams.');
+        var out = J.render(parsed.doc, {palette:palette,pad:24,title:tr('diagrams.kit.embeddedTitle', null, 'Embedded canvas diagram'),pictures:read.pictures});
+        if (!Number.isFinite(out.width) || !Number.isFinite(out.height) || out.width > 32768 || out.height > 32768 || out.svg.length > 16 * 1024 * 1024) throw new Error(tr('diagrams.kit.embedTooLarge', null, 'This canvas is too large to embed. Open it in Diagrams.'));
         var image = document.createElement('img');
-        image.className = 'sc-diagram-image'; image.alt = 'Canvas diagram with ' + parsed.doc.nodes.length + ' nodes and ' + parsed.doc.edges.length + ' connections.';
+        image.className = 'sc-diagram-image'; image.alt = tr('diagrams.kit.canvasAlt', { nodes: parsed.doc.nodes.length, connections: parsed.doc.edges.length }, 'Canvas diagram with {nodes} nodes and {connections} connections.');
         image.width = out.width; image.height = out.height; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(out.svg);
         image.style.maxWidth = '100%'; image.style.height = 'auto';
         place.replaceChildren(image); place.classList.add('ed-diagram');
         /* What the drawing says, for a reader who cannot see it. The picture's own words say only how much it has. The list is not drawn:
            a button that showed it stood beside every diagram and told a sighted reader nothing the drawing did not (decision 136). */
         var list = document.createElement('ul');
-        list.id = 'canvas-contents-' + (++count); list.className = 'visually-hidden'; list.setAttribute('aria-label', 'Diagram contents'); list.setAttribute('data-canvas-outline', '');
+        list.id = 'canvas-contents-' + (++count); list.className = 'visually-hidden'; list.setAttribute('aria-label', tr('diagrams.kit.contentsLabel', null, 'Diagram contents')); list.setAttribute('data-canvas-outline', '');
         parsed.doc.nodes.filter(function (n) { return !J.isAnchor(n); }).forEach(function (n) { var row = document.createElement('li'); row.textContent = n.text || n.label || n.file || n.url || n.id; list.append(row); });
         parsed.doc.edges.forEach(function (e) { var row = document.createElement('li'); row.textContent = e.fromNode + ' → ' + e.toNode + (e.label ? ': ' + e.label : ''); list.append(row); });
         place.append(list);
-        if (read.problems.length) window.yavcUtil.notice(image, read.problems[0] + (read.problems.length > 1 ? ' ' + (read.problems.length - 1) + ' more could not be read.' : ''), 'warn');
+        if (read.problems.length) window.yavcUtil.notice(image, read.problems[0] + (read.problems.length > 1 ? ' ' + tr('diagrams.kit.picturesMore', { count: read.problems.length - 1 }, '{count} more could not be read.') : ''), 'warn');
         return out;
     }
     window.yavcCanvasEmbed = Object.freeze({draw:draw});

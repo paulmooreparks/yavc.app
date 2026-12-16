@@ -2,6 +2,7 @@
 /* Saved diagram dependencies remain under the receiving host's authority. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     var sessions = new WeakMap(), MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 8 * 1024 * 1024, MAX_FILES = 16;
     function notice(figure, message) { var body = figure.querySelector('[data-diagram-body]'); if (body) window.yavcUtil.notice(body, message, message ? 'warn' : undefined); }
     function create(host, render) {
@@ -23,23 +24,23 @@
                 figure.setAttribute('aria-busy', 'true');
                 try {
                     var reference = figure.getAttribute('data-diagram-src') || '';
-                    if (!/\.(d2|mmd|mermaid|canvas)$/i.test(reference) || /[:\\?#\u0000-\u001f\u007f]/.test(reference) || reference.startsWith('//') || reference.startsWith('~') && !reference.startsWith('~/')) throw new Error('Use a local D2, Mermaid or Canvas file.');
-                    if (!/^(~\/|\/)/.test(reference) && !directory && !host.resolve) throw new Error('Save this document first, or choose an absolute virtual file path.');
+                    if (!/\.(d2|mmd|mermaid|canvas)$/i.test(reference) || /[:\\?#\u0000-\u001f\u007f]/.test(reference) || reference.startsWith('//') || reference.startsWith('~') && !reference.startsWith('~/')) throw new Error(tr('diagrams.kit.ref.local', null, 'Use a local D2, Mermaid or Canvas file.'));
+                    if (!/^(~\/|\/)/.test(reference) && !directory && !host.resolve) throw new Error(tr('diagrams.kit.ref.saveFirst', null, 'Save this document first, or choose an absolute virtual file path.'));
                     var path = host.resolve ? host.resolve(reference, 'diagram') : window.yavcStyleTools.resolve(reference, directory);
-                    if (!/^(~\/|\/(?!\/))/.test(path)) throw new Error('The diagram path cannot be resolved by this host.');
+                    if (!/^(~\/|\/(?!\/))/.test(path)) throw new Error(tr('diagrams.kit.ref.resolve', null, 'The diagram path cannot be resolved by this host.'));
                     if (!reads.has(path)) {
-                        if (reads.size >= MAX_FILES) throw new Error('A document can reference at most 16 different diagram files.');
-                        if (total >= MAX_TOTAL) throw new Error('The referenced diagrams exceed the 8 MiB document budget.');
+                        if (reads.size >= MAX_FILES) throw new Error(tr('diagrams.kit.ref.maxFiles', null, 'A document can reference at most 16 different diagram files.'));
+                        if (total >= MAX_TOTAL) throw new Error(tr('diagrams.kit.ref.budget', null, 'The referenced diagrams exceed the 8 MiB document budget.'));
                         var record = {}; reads.set(path, record);
                         try {
                             var text = await host.read(path, {signal:life.signal,maxBytes:MAX_FILE});
                             if (!alive() || token !== epoch || !figure.isConnected) return;
-                            if (typeof text !== 'string') throw new Error('The diagram file was not found: ' + reference);
-                            if (text.length > MAX_FILE) throw new Error('A referenced diagram must be no larger than 2 MiB.');
+                            if (typeof text !== 'string') throw new Error(tr('diagrams.kit.ref.notFound', { path: reference }, 'The diagram file was not found: {path}'));
+                            if (text.length > MAX_FILE) throw new Error(tr('diagrams.kit.ref.large', null, 'A referenced diagram must be no larger than 2 MiB.'));
                             var bytes = new TextEncoder().encode(text).byteLength;
-                            if(bytes>MAX_FILE)throw new Error('A referenced diagram must be no larger than 2 MiB.');
+                            if(bytes>MAX_FILE)throw new Error(tr('diagrams.kit.ref.large', null, 'A referenced diagram must be no larger than 2 MiB.'));
                             total += bytes;
-                            if (total > MAX_TOTAL) throw new Error('The referenced diagrams exceed the 8 MiB document budget.');
+                            if (total > MAX_TOTAL) throw new Error(tr('diagrams.kit.ref.budget', null, 'The referenced diagrams exceed the 8 MiB document budget.'));
                             record.text = text;
                         } catch(error) {record.error=error;}
                     }
@@ -51,7 +52,7 @@
                             var result = await render(/\.canvas$/i.test(path) ? 'canvas' : /\.d2$/i.test(path) ? 'd2' : 'mermaid', stage, source, reference);
                             if (!alive() || token !== epoch || !figure.isConnected || !entries.has(figure)) { stage.remove(); return; }
                             if (result && (result.problem || (result.problems || []).length)) throw new Error(result.problem || result.problems[0].message);
-                            if(!stage.querySelector('img,svg'))throw new Error(stage.textContent.trim()||'The diagram renderer returned no image.');
+                            if(!stage.querySelector('img,svg'))throw new Error(stage.textContent.trim()||tr('diagrams.kit.ref.noImage', null, 'The diagram renderer returned no image.'));
                             var image = stage.querySelector('img'); if (image && figure.dataset.diagramAlt) image.alt = figure.dataset.diagramAlt;
                             var svg = stage.querySelector('svg'); if(svg && figure.dataset.diagramAlt)svg.setAttribute('aria-label',figure.dataset.diagramAlt);
                             var body = figure.querySelector('[data-diagram-body]'); body.replaceChildren.apply(body, Array.from(stage.childNodes)); entry.signature = signature;
@@ -59,7 +60,7 @@
                     }
                     notice(figure, '');
                 } catch (error) {
-                    if (alive() && token === epoch && figure.isConnected) notice(figure, 'The diagram could not be loaded: ' + error.message + (entry.signature ? ' The image is the last saved version that loaded.' : ''));
+                    if (alive() && token === epoch && figure.isConnected) notice(figure, tr('diagrams.kit.ref.loadFailed', { message: error.message }, 'The diagram could not be loaded: {message}') + (entry.signature ? ' ' + tr('diagrams.kit.ref.lastSaved', null, 'The image is the last saved version that loaded.') : ''));
                 } finally { if (alive() && token === epoch && figure.isConnected) figure.removeAttribute('aria-busy'); }
             }
             cleanup();
@@ -71,15 +72,15 @@
             if(stopped)return;host=nextHost;
             entries.forEach(function(_,figure){if(!figure.isConnected||!root.contains(figure))entries.delete(figure);});
             target.querySelectorAll('[data-diagram-src]').forEach(function(figure){
-                if(entries.has(figure))return;if(entries.size>=32){notice(figure,'A document can display at most 32 diagram references.');return;}
-                var body=figure.querySelector('[data-diagram-body]');if(!body)return;body.replaceChildren(document.createTextNode('Diagram: '+figure.getAttribute('data-diagram-src')));notice(figure,'');
+                if(entries.has(figure))return;if(entries.size>=32){notice(figure,tr('diagrams.kit.ref.maxShown', null, 'A document can display at most 32 diagram references.'));return;}
+                var body=figure.querySelector('[data-diagram-body]');if(!body)return;body.replaceChildren(document.createTextNode(tr('diagrams.kit.ref.placeholder', { path: figure.getAttribute('data-diagram-src') }, 'Diagram: {path}')));notice(figure,'');
                 entries.set(figure,{figure:figure,signature:null});
             });request();}};
     }
     function attach(target, host, render) {
         if (!target.isConnected) return;
         var figures = target.querySelectorAll('[data-diagram-src]'); if (!figures.length) return;
-        if (!host || !host.root || !host.signal || !host.identity || !host.read) { figures.forEach(function (figure) { notice(figure, 'This host cannot read saved diagram dependencies.'); }); return; }
+        if (!host || !host.root || !host.signal || !host.identity || !host.read) { figures.forEach(function (figure) { notice(figure, tr('diagrams.kit.ref.noHost', null, 'This host cannot read saved diagram dependencies.')); }); return; }
         if(host.signal.aborted)return;
         var session = sessions.get(host.root), owner = host.identity(), directory = host.dir ? host.dir() : null;
         if (session && (session.owner !== owner || session.directory !== directory)) { session.stop(); session = null; }
