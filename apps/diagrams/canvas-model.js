@@ -3,10 +3,11 @@
    result passes the same reader as a file before it can replace the text. */
 (function (root) {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     var J = typeof module === 'object' && module.exports ? require('../diagram-kit/jcanvas.js') : root.yavcCanvas;
     function copy(v) { return JSON.parse(JSON.stringify(v)); }
     function node(doc, id) { return doc.nodes.find(function (n) { return n.id === id; }); }
-    function integer(v) { if (!Number.isSafeInteger(v)) { throw new Error('Give a whole number within the safe numeric range.'); } return v; }
+    function integer(v) { if (!Number.isSafeInteger(v)) { throw new Error(tr('diagrams.canvas.integer', null, 'Give a whole number within the safe numeric range.')); } return v; }
     function idMaker(doc) {
         var taken = new Set(doc.nodes.concat(doc.edges).map(function (n) { return n.id; })), next = Object.create(null);
         return function (prefix) {
@@ -31,7 +32,7 @@
     function boxed(item) { return item.type !== 'text' || !item.yavc || item.yavc.shape == null || item.yavc.shape === 'rectangle' || item.yavc.shape === 'rounded'; }
     var EXTENSION = ['shape', 'route', 'fromHead', 'toHead', 'line', 'lineWidth', 'textAlign', 'textVerticalAlign', 'fillColor', 'strokeColor', 'style', 'radius', 'outlineSides', 'textColor', 'fontSize', 'fontWeight', 'fontFamily', 'padding', 'tint', 'fit', 'lineHeight', 'outlinePosition', 'noFill', 'paddingSides', 'radiusCorners'];
     function setProperty(item, kind, property, value) {
-        if (properties(item, kind).indexOf(property) < 0 || ['x', 'y', 'width', 'height'].indexOf(property) >= 0) { throw new Error('That property cannot be changed on this item.'); }
+        if (properties(item, kind).indexOf(property) < 0 || ['x', 'y', 'width', 'height'].indexOf(property) >= 0) { throw new Error(tr('diagrams.canvas.property', null, 'That property cannot be changed on this item.')); }
         var target = EXTENSION.indexOf(property) >= 0 ? (item.yavc || (item.yavc = {})) : item;
         if (value === null || (value === '' && property !== 'text')) { delete target[property]; } else { target[property] = value; }
         if (kind === 'edge' && ['fromSide','toSide'].indexOf(property) >= 0 && item.yavc) { delete item.yavc[property.slice(0,-4) + 'Auto']; }
@@ -42,12 +43,12 @@
         return Array.from(ids);
     }
     function editSelection(doc, req) {
-        if (!Array.isArray(req.items) || !req.items.length || req.items.length > 5000) { throw new Error('Choose one or more canvas items.'); }
+        if (!Array.isArray(req.items) || !req.items.length || req.items.length > 5000) { throw new Error(tr('diagrams.canvas.chooseItems', null, 'Choose one or more canvas items.')); }
         var selected = [], seen = new Set();
         req.items.forEach(function (s) {
-            if (!s || ['node', 'edge'].indexOf(s.kind) < 0 || typeof s.id !== 'string') { throw new Error('Each selected item needs a kind and ID.'); }
+            if (!s || ['node', 'edge'].indexOf(s.kind) < 0 || typeof s.id !== 'string') { throw new Error(tr('diagrams.canvas.kindAndId', null, 'Each selected item needs a kind and ID.')); }
             var item = (s.kind === 'node' ? doc.nodes : doc.edges).find(function (n) { return n.id === s.id; });
-            if (!item || (s.kind === 'node' && J.isAnchor(item))) { throw new Error('That selected item is no longer available.'); }
+            if (!item || (s.kind === 'node' && J.isAnchor(item))) { throw new Error(tr('diagrams.canvas.gone', null, 'That selected item is no longer available.')); }
             var key = JSON.stringify([s.kind, s.id]);
             if (!seen.has(key)) { seen.add(key); selected.push({ id: s.id, kind: s.kind }); }
         });
@@ -55,16 +56,16 @@
             arrange(doc, selected, req);
         } else if (req.op === 'move') {
             var ids = new Set(movingIds(doc, selected)), dx = integer(req.dx), dy = integer(req.dy);
-            if (!ids.size) { throw new Error('Select a node to move.'); }
+            if (!ids.size) { throw new Error(tr('diagrams.canvas.moveNode', null, 'Select a node to move.')); }
             doc.nodes.forEach(function (n) { if (ids.has(n.id)) { n.x = integer(n.x + dx); n.y = integer(n.y + dy); } });
         } else if (req.op === 'set' || req.op === 'resize') {
             selected.forEach(function (s) {
                 var item = (s.kind === 'node' ? doc.nodes : doc.edges).find(function (n) { return n.id === s.id; });
                 if (req.op === 'set') { setProperty(item, s.kind, req.property, req.value); }
                 else {
-                    if (s.kind !== 'node') { throw new Error('Only nodes have geometry.'); }
+                    if (s.kind !== 'node') { throw new Error(tr('diagrams.canvas.geometry', null, 'Only nodes have geometry.')); }
                     ['x', 'y', 'width', 'height'].forEach(function (k) { if (req[k] != null) { item[k] = integer(req[k]); } });
-                    if (item.width < 1 || item.height < 1) { throw new Error('A resized node must be at least one pixel wide and high.'); }
+                    if (item.width < 1 || item.height < 1) { throw new Error(tr('diagrams.canvas.minSize', null, 'A resized node must be at least one pixel wide and high.')); }
                 }
             });
         } else if (req.op === 'delete') {
@@ -73,27 +74,27 @@
             doc.nodes = doc.nodes.filter(function (n) { return !nodes.has(n.id); });
             doc.edges = doc.edges.filter(function (e) { return !edges.has(e.id) && !nodes.has(e.fromNode) && !nodes.has(e.toNode); });
             pruneAnchors(doc); selected = [];
-        } else { throw new Error('This operation requires a single item.'); }
+        } else { throw new Error(tr('diagrams.canvas.single', null, 'This operation requires a single item.')); }
         var result = checked(doc); result.selection = selected; return result;
     }
     function arrange(doc, selected, req) {
-        if (selected.some(function (s) { return s.kind !== 'node'; })) { throw new Error('Choose only nodes to align or distribute.'); }
+        if (selected.some(function (s) { return s.kind !== 'node'; })) { throw new Error(tr('diagrams.canvas.alignNodes', null, 'Choose only nodes to align or distribute.')); }
         var chosen = selected.map(function (s) { return node(doc, s.id); });
         /* A selected group is one unit, including any selected descendants. */
         var units = chosen.filter(function (n) { return !chosen.some(function (g) { return g.type === 'group' && inside(n, g); }); });
-        if (units.length < (req.op === 'align' ? 2 : 3)) { throw new Error('Choose ' + (req.op === 'align' ? 'two' : 'three') + ' independent nodes or groups.'); }
+        if (units.length < (req.op === 'align' ? 2 : 3)) { throw new Error(req.op === 'align' ? tr('diagrams.canvas.independentTwo', null, 'Choose two independent nodes or groups.') : tr('diagrams.canvas.independentThree', null, 'Choose three independent nodes or groups.')); }
         var positions = new Map(), axis, size;
         if (req.op === 'align') {
             var modes = { left: ['x', 'width', 0], center: ['x', 'width', 0.5], right: ['x', 'width', 1], top: ['y', 'height', 0], middle: ['y', 'height', 0.5], bottom: ['y', 'height', 1] };
             var mode = modes[req.direction];
-            if (!mode) { throw new Error('Choose a supported alignment.'); }
+            if (!mode) { throw new Error(tr('diagrams.canvas.alignment', null, 'Choose a supported alignment.')); }
             axis = mode[0]; size = mode[1];
             var lo = Math.min.apply(null, units.map(function (n) { return n[axis]; }));
             var hi = Math.max.apply(null, units.map(function (n) { return n[axis] + n[size]; }));
             var at = lo + (hi - lo) * mode[2];
             units.forEach(function (n) { positions.set(n.id, Math.round(at - n[size] * mode[2])); });
         } else {
-            if (['horizontal', 'vertical'].indexOf(req.direction) < 0) { throw new Error('Choose horizontal or vertical distribution.'); }
+            if (['horizontal', 'vertical'].indexOf(req.direction) < 0) { throw new Error(tr('diagrams.canvas.distribution', null, 'Choose horizontal or vertical distribution.')); }
             axis = req.direction === 'horizontal' ? 'x' : 'y'; size = axis === 'x' ? 'width' : 'height';
             units.sort(function (a, b) { return a[axis] - b[axis] || doc.nodes.indexOf(a) - doc.nodes.indexOf(b); });
             var start = units[0][axis], last = units[units.length - 1];
@@ -104,7 +105,7 @@
         units.forEach(function (n) {
             var delta = positions.get(n.id) - n[axis];
             [n.id].concat(members(doc, n.id)).forEach(function (id) {
-                if (moves.has(id) && moves.get(id) !== delta) { throw new Error('Overlapping groups cannot be arranged together.'); }
+                if (moves.has(id) && moves.get(id) !== delta) { throw new Error(tr('diagrams.canvas.overlap', null, 'Overlapping groups cannot be arranged together.')); }
                 moves.set(id, delta);
             });
         });
@@ -133,7 +134,7 @@
     }
     function checked(doc) {
         var text = J.write(doc), got = J.read(text), problem = got.problems.find(function (p) { return !p.warning; });
-        if (!got.doc || problem) { throw new Error(problem ? problem.message : 'The canvas is invalid.'); }
+        if (!got.doc || problem) { throw new Error(problem ? problem.message : tr('diagrams.canvas.invalid', null, 'The canvas is invalid.')); }
         return { doc: got.doc, text: text };
     }
     /* Snapping uses screen distance, converted by the view to file units.
@@ -174,7 +175,7 @@
     }
     function edit(source, req) {
         if (req.op === 'document') {
-            if (['background', 'grid', 'snap', 'font', 'styles'].indexOf(req.property) < 0 || req.items !== undefined) { throw new Error('Choose a supported diagram setting.'); }
+            if (['background', 'grid', 'snap', 'font', 'styles'].indexOf(req.property) < 0 || req.items !== undefined) { throw new Error(tr('diagrams.canvas.setting', null, 'Choose a supported diagram setting.')); }
             var changed = copy(source), settings = changed.yavc || (changed.yavc = { version: 1 });
             if (req.value === null) { delete settings[req.property]; } else { settings[req.property] = req.value; }
             return checked(changed);
@@ -182,12 +183,12 @@
         if (req.items !== undefined) { return editSelection(copy(source), req); }
         var doc = copy(source), key = req.key || '', n = node(doc, key), e = doc.edges.find(function (x) { return x.id === key; }), item = req.kind === 'edge' ? e : req.kind === 'node' ? n : n || e;
         var freeId = idMaker(doc);
-        function needNode() { if (!n || req.kind === 'edge') { throw new Error('Select a node first.'); } }
-        function needItem() { if (!item) { throw new Error('That node or connector is no longer here.'); } }
+        function needNode() { if (!n || req.kind === 'edge') { throw new Error(tr('diagrams.canvas.selectNode', null, 'Select a node first.')); } }
+        function needItem() { if (!item) { throw new Error(tr('diagrams.canvas.itemGone', null, 'That node or connector is no longer here.')); } }
         function endpoint(edge, end, target, side, x, y) {
-            if (side != null && ['top', 'right', 'bottom', 'left'].indexOf(side) < 0) { throw new Error('Choose a valid connector side or Automatic.'); }
+            if (side != null && ['top', 'right', 'bottom', 'left'].indexOf(side) < 0) { throw new Error(tr('diagrams.canvas.side', null, 'Choose a valid connector side or Automatic.')); }
             if (target != null && target !== '') {
-                if (!node(doc, target)) { throw new Error('That endpoint node is no longer here.'); }
+                if (!node(doc, target)) { throw new Error(tr('diagrams.canvas.endpointGone', null, 'That endpoint node is no longer here.')); }
                 edge[end + 'Node'] = target;
             } else {
                 var point = { id: freeId('anchor'), type: 'text', x: integer(x), y: integer(y), width: 0, height: 0, text: '', yavc: { shape: 'text', anchor: true } };
@@ -203,31 +204,31 @@
         } else if (req.op === 'resize') {
             needNode();
             ['x', 'y', 'width', 'height'].forEach(function (k) { if (req[k] != null) { n[k] = integer(req[k]); } });
-            if (n.width < 1 || n.height < 1) { throw new Error('A resized node must be at least one pixel wide and high.'); }
+            if (n.width < 1 || n.height < 1) { throw new Error(tr('diagrams.canvas.minSize', null, 'A resized node must be at least one pixel wide and high.')); }
         } else if (req.op === 'create') {
             var type = req.type || 'text';
             n = { id: freeId(type === 'group' ? 'group' : 'node'), type: type, x: integer(req.x == null ? 0 : req.x), y: integer(req.y == null ? 0 : req.y), width: 180, height: 80 };
-            if (type === 'group') { n.label = 'Group'; n.width = 400; n.height = 240; }
-            else if (type === 'text') { n.text = req.text == null ? 'New shape' : req.text; n.yavc = { shape: req.shape || 'rectangle' }; }
+            if (type === 'group') { n.label = tr('diagrams.canvas.tpl.group', null, 'Group'); n.width = 400; n.height = 240; }
+            else if (type === 'text') { n.text = req.text == null ? tr('diagrams.canvas.tpl.newShape', null, 'New shape') : req.text; n.yavc = { shape: req.shape || 'rectangle' }; }
             else if (type === 'file') {
                 /* A picture, which is the one kind of file node Diagrams
                    draws as more than its name. */
                 n.file = req.file; n.width = 48; n.height = 48;
-                if (!J.isPicture(n) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(n.file) || /[\x00-\x1f\x7f\\]/.test(n.file) || n.file.length > 4096) { throw new Error('Give the path of a PNG, JPEG, GIF, WebP or SVG picture, from the canvas\'s folder.'); }
+                if (!J.isPicture(n) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(n.file) || /[\x00-\x1f\x7f\\]/.test(n.file) || n.file.length > 4096) { throw new Error(tr('diagrams.canvas.picturePath', null, 'Give the path of a PNG, JPEG, GIF, WebP or SVG picture, from the canvas\'s folder.')); }
             }
-            else { throw new Error('New nodes must be text nodes, pictures or groups.'); }
-            ['width', 'height'].forEach(function (k) { if (req[k] != null) { n[k] = integer(req[k]); if (n[k] < 1) { throw new Error('A new node must be at least one pixel wide and high.'); } } });
+            else { throw new Error(tr('diagrams.canvas.newKinds', null, 'New nodes must be text nodes, pictures or groups.')); }
+            ['width', 'height'].forEach(function (k) { if (req[k] != null) { n[k] = integer(req[k]); if (n[k] < 1) { throw new Error(tr('diagrams.canvas.newMinSize', null, 'A new node must be at least one pixel wide and high.')); } } });
             if (type === 'group') { doc.nodes.unshift(n); } else { doc.nodes.push(n); }
             key = n.id;
         } else if (req.op === 'connect') {
-            if (!node(doc, req.from)) { throw new Error('Choose a source node for the connector.'); }
+            if (!node(doc, req.from)) { throw new Error(tr('diagrams.canvas.source', null, 'Choose a source node for the connector.')); }
             e = { id: freeId('edge'), fromNode: req.from, toEnd: 'arrow' };
             endpoint(e, 'from', req.from, req.fromSide);
             endpoint(e, 'to', req.to, req.toSide, req.x, req.y);
             doc.edges.push(e); key = e.id;
         } else if (req.op === 'reconnect') {
-            if (!e || req.kind === 'node') { throw new Error('Select a connector first.'); }
-            if (req.end !== 'from' && req.end !== 'to') { throw new Error('Choose the start or end of the connector.'); }
+            if (!e || req.kind === 'node') { throw new Error(tr('diagrams.canvas.selectConnector', null, 'Select a connector first.')); }
+            if (req.end !== 'from' && req.end !== 'to') { throw new Error(tr('diagrams.canvas.startOrEnd', null, 'Choose the start or end of the connector.')); }
             endpoint(e, req.end, req.node, req.side, req.x, req.y);
             pruneAnchors(doc);
         } else if (req.op === 'set') {
@@ -243,15 +244,15 @@
             key = '';
         } else if (req.op === 'order') {
             needNode();
-            if (req.direction !== undefined && ['forward', 'back'].indexOf(req.direction) < 0) { throw new Error('Choose forward or back for drawing order.'); }
+            if (req.direction !== undefined && ['forward', 'back'].indexOf(req.direction) < 0) { throw new Error(tr('diagrams.canvas.order', null, 'Choose forward or back for drawing order.')); }
             var at = doc.nodes.indexOf(n), to = Math.max(0, Math.min(doc.nodes.length - 1, at + (req.direction === 'back' ? -1 : 1)));
             doc.nodes.splice(at, 1); doc.nodes.splice(to, 0, n);
         } else if (req.op === 'duplicate' || req.op === 'paste') {
             if (req.op === 'duplicate') { needNode(); }
             var fragment = req.op === 'paste' ? J.read(req.text) : { doc: fragmentOf(doc, key, req.kind) };
-            if (!fragment.doc || (fragment.problems || []).some(function (p) { return !p.warning; })) { throw new Error('The clipboard does not hold a valid canvas selection.'); }
+            if (!fragment.doc || (fragment.problems || []).some(function (p) { return !p.warning; })) { throw new Error(tr('diagrams.canvas.clipboard', null, 'The clipboard does not hold a valid canvas selection.')); }
             var part = copy(fragment.doc), map = Object.create(null), offset = req.offset == null ? 24 : integer(req.offset);
-            if (doc.nodes.length + doc.edges.length + part.nodes.length + part.edges.length > J.LIMITS.items) { throw new Error('Pasting would exceed the ' + J.LIMITS.items + ' node and connector limit.'); }
+            if (doc.nodes.length + doc.edges.length + part.nodes.length + part.edges.length > J.LIMITS.items) { throw new Error(tr('diagrams.canvas.pasteLimit', { count: J.LIMITS.items }, 'Pasting would exceed the {count} node and connector limit.')); }
             part.nodes.forEach(function (x) {
                 var old = x.id; x.id = freeId('node'); map[old] = x.id;
                 x.x = integer(x.x + offset); x.y = integer(x.y + offset); doc.nodes.push(x);
@@ -263,7 +264,7 @@
                 doc.edges.push(x);
             });
             key = part.nodes.length ? part.nodes[0].id : '';
-        } else { throw new Error('Unknown canvas operation.'); }
+        } else { throw new Error(tr('diagrams.canvas.unknown', null, 'Unknown canvas operation.')); }
         var result = checked(doc); result.key = key; return result;
     }
     function fragmentOf(doc, key, kind) {
@@ -281,22 +282,22 @@
         function point(id, x, y) { doc.nodes.push({ id: id, type: 'text', x: x, y: y, width: 0, height: 0, text: '', yavc: { shape: 'text', anchor: true } }); }
         if (name === 'blank') { return checked(doc); }
         if (name === 'basic' || name === 'canvas' || name == null) {
-            text('start', 0, 0, '**Start** here', 'rounded'); text('next', 300, 0, 'Then this'); edge('start-next', 'start', 'next', 'leads to');
+            text('start', 0, 0, tr('diagrams.canvas.tpl.start', null, '**Start** here'), 'rounded'); text('next', 300, 0, tr('diagrams.canvas.tpl.then', null, 'Then this')); edge('start-next', 'start', 'next', tr('diagrams.canvas.tpl.leadsTo', null, 'leads to'));
         } else if (name === 'flowchart') {
-            text('start', 0, 0, 'Start', 'rounded'); text('process', 0, 160, 'Process'); text('decision', 0, 320, 'Continue?', 'diamond');
-            text('yes', 300, 320, 'Next Step'); text('end', 0, 500, 'End', 'rounded');
-            edge('start-process', 'start', 'process'); edge('process-decision', 'process', 'decision'); edge('decision-yes', 'decision', 'yes', 'Yes'); edge('decision-end', 'decision', 'end', 'No');
+            text('start', 0, 0, tr('diagrams.canvas.tpl.startShort', null, 'Start'), 'rounded'); text('process', 0, 160, tr('diagrams.canvas.tpl.process', null, 'Process')); text('decision', 0, 320, tr('diagrams.canvas.tpl.continue', null, 'Continue?'), 'diamond');
+            text('yes', 300, 320, tr('diagrams.canvas.tpl.next', null, 'Next Step')); text('end', 0, 500, tr('diagrams.canvas.tpl.end', null, 'End'), 'rounded');
+            edge('start-process', 'start', 'process'); edge('process-decision', 'process', 'decision'); edge('decision-yes', 'decision', 'yes', tr('diagrams.canvas.tpl.yes', null, 'Yes')); edge('decision-end', 'decision', 'end', tr('diagrams.canvas.tpl.no', null, 'No'));
         } else if (name === 'sequence') {
             ['client', 'service'].forEach(function (id, i) {
                 var x = i * 320;
                 doc.nodes.push({ id: id + '-lane', type: 'group', x: x - 12, y: -24, width: 204, height: 520 });
-                text(id, x, 0, i ? 'Service' : 'Client'); point(id + '-end', x + 90, 460);
+                text(id, x, 0, i ? tr('diagrams.canvas.tpl.service', null, 'Service') : tr('diagrams.canvas.tpl.client', null, 'Client')); point(id + '-end', x + 90, 460);
                 edge(id + '-lifeline', id, id + '-end'); Object.assign(doc.edges[doc.edges.length - 1], { fromSide: 'bottom', yavc: { route: 'straight', line: 'dashed', toHead: 'none' } });
             });
-            point('request-from', 90, 180); point('request-to', 410, 180); edge('request', 'request-from', 'request-to', 'Request');
-            point('response-from', 410, 320); point('response-to', 90, 320); edge('response', 'response-from', 'response-to', 'Response');
+            point('request-from', 90, 180); point('request-to', 410, 180); edge('request', 'request-from', 'request-to', tr('diagrams.canvas.tpl.request', null, 'Request'));
+            point('response-from', 410, 320); point('response-to', 90, 320); edge('response', 'response-from', 'response-to', tr('diagrams.canvas.tpl.response', null, 'Response'));
             doc.edges.slice(-2).forEach(function (e, i) { e.yavc = { route: 'straight', line: i ? 'dashed' : 'solid' }; });
-        } else { throw new Error('Choose Blank, Basic, Flowchart or Sequence.'); }
+        } else { throw new Error(tr('diagrams.canvas.template', null, 'Choose Blank, Basic, Flowchart or Sequence.')); }
         return checked(doc);
     }
     var api = Object.freeze({ edit: edit, template: template, snap: snap, resize: resize, members: members, movingIds: movingIds, properties: properties, fragment: fragmentOf, attachment: attachment });

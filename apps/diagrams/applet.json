@@ -25,6 +25,7 @@
     }
   },
   "actions": "actions.json",
+  "locales": "locales",
   "continuity": true,
   "wants": [
     "snapshot",

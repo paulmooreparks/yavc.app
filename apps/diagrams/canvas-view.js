@@ -4,6 +4,7 @@
    and pointerup submits one edit against the text it started on. */
 (function () {
     'use strict';
+    function tr(k, v, e) { var f = typeof globalThis === 'object' && globalThis.yavcDiagramTr; return f ? f(k, v, e) : String(e).replace(/\{(\w+)\}/g, function (m, n) { return v && n in v ? v[n] : m; }); }
     var NS = 'http://www.w3.org/2000/svg';
     function attach(place, stage, host) {
         var M = window.yavcCanvasModel, J = window.yavcCanvas, doc, out, picture, selection = null, selections = [];
@@ -141,8 +142,8 @@
                 if (edge) {
                     layer.appendChild(svg('path', { d: edge.d, 'class': 'dg-cv-ring dg-cv-line-ring' }));
                     if (!locked()) {
-                        grip('from', 'Move the Start Endpoint', edge.fromPoint[0] + out.origin[0], edge.fromPoint[1] + out.origin[1], 'reconnect');
-                        grip('to', 'Move the End Endpoint', edge.toPoint[0] + out.origin[0], edge.toPoint[1] + out.origin[1], 'reconnect');
+                        grip('from', tr('diagrams.canvas.grip.moveStart', null, 'Move the Start Endpoint'), edge.fromPoint[0] + out.origin[0], edge.fromPoint[1] + out.origin[1], 'reconnect');
+                        grip('to', tr('diagrams.canvas.grip.moveEnd', null, 'Move the End Endpoint'), edge.toPoint[0] + out.origin[0], edge.toPoint[1] + out.origin[1], 'reconnect');
                     }
                 }
                 return;
@@ -150,10 +151,10 @@
             layer.appendChild(svg('rect', { x: b.x, y: b.y, width: b.w, height: b.h, 'class': 'dg-cv-ring' }));
             if (locked()) return;
             [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]].forEach(function (h) {
-                grip(h[0], 'Resize ' + ({ n: 'Top', s: 'Bottom', e: 'Right', w: 'Left', nw: 'Top Left', ne: 'Top Right', sw: 'Bottom Left', se: 'Bottom Right' })[h[0]], n.x + n.width * h[1], n.y + n.height * h[2], 'resize');
+                grip(h[0], ({ n: tr('diagrams.canvas.grip.resizeN', null, 'Resize Top'), s: tr('diagrams.canvas.grip.resizeS', null, 'Resize Bottom'), e: tr('diagrams.canvas.grip.resizeE', null, 'Resize Right'), w: tr('diagrams.canvas.grip.resizeW', null, 'Resize Left'), nw: tr('diagrams.canvas.grip.resizeNW', null, 'Resize Top Left'), ne: tr('diagrams.canvas.grip.resizeNE', null, 'Resize Top Right'), sw: tr('diagrams.canvas.grip.resizeSW', null, 'Resize Bottom Left'), se: tr('diagrams.canvas.grip.resizeSE', null, 'Resize Bottom Right') })[h[0]], n.x + n.width * h[1], n.y + n.height * h[2], 'resize');
             });
             [['top', 0.5, 0, 0, -22], ['right', 1, 0.5, 22, 0], ['bottom', 0.5, 1, 0, 22], ['left', 0, 0.5, -22, 0]].forEach(function (h) {
-                grip(h[0], 'Connect from the ' + h[0].charAt(0).toUpperCase() + h[0].slice(1), n.x + n.width * h[1], n.y + n.height * h[2], 'connect', h[3], h[4]);
+                grip(h[0], ({ top: tr('diagrams.canvas.grip.connectTop', null, 'Connect from the Top'), right: tr('diagrams.canvas.grip.connectRight', null, 'Connect from the Right'), bottom: tr('diagrams.canvas.grip.connectBottom', null, 'Connect from the Bottom'), left: tr('diagrams.canvas.grip.connectLeft', null, 'Connect from the Left') })[h[0]], n.x + n.width * h[1], n.y + n.height * h[2], 'connect', h[3], h[4]);
             });
         }
         function grip(value, label, x, y, kind, dx, dy) {

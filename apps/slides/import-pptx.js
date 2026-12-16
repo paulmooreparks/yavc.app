@@ -11,6 +11,8 @@
      yavcSlidesImport.pptx(arrayBuffer, ctx) -> Promise<{ text, title, slides, pictures }> */
 (function () {
     'use strict';
+    /* The words a person reads come from the applet's catalog; slides.js hands its translator to the context (ctx.t). */
+    var T = function (key) { return key; };
     if (window.yavcSlidesImport) { return; }
 
     var NS = {
@@ -19,7 +21,7 @@
         r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
         rel: 'http://schemas.openxmlformats.org/package/2006/relationships'
     };
-    function parse(xml) { if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error('Office XML entity declarations are not supported.');var doc=new DOMParser().parseFromString(xml, 'application/xml');if(doc.querySelector('parsererror'))throw new Error('The presentation contains malformed XML.');return doc; }
+    function parse(xml) { if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error(T('slides.import.error.entities'));var doc=new DOMParser().parseFromString(xml, 'application/xml');if(doc.querySelector('parsererror'))throw new Error(T('slides.import.error.xml'));return doc; }
     function all(node, ns, name) { return node ? Array.prototype.slice.call(node.getElementsByTagNameNS(NS[ns], name)) : []; }
     function first(node, ns, name) { return all(node, ns, name)[0] || null; }
     function children(node, ns, name) { return Array.prototype.filter.call(node.childNodes, function (c) { return c.nodeType === 1 && c.namespaceURI === NS[ns] && c.localName === name; }); }
@@ -37,7 +39,7 @@
                 n += c.length; budget.used += c.length;
                 if (n > PART_MAX || budget.used > TOTAL_MAX) {
                     stopped = true; stream.pause();
-                    reject(new Error('this file is far larger inside than a presentation can be, so it was not read'));
+                    reject(new Error(T('slides.import.error.tooLarge')));
                     return;
                 }
                 chunks.push(c);
@@ -115,7 +117,7 @@
             var vm = VIDEO.exec(text.trim());
             if (vm) { text = '{{video:' + vm[2] + (vm[1] ? ' title="' + vm[1].replace(/"/g, '') + '"' : '') + '}}'; bulleted = false; }
             var pPr = first(p, 'a', 'pPr'), lvl = pPr ? Number(pPr.getAttribute('lvl') || '0') : 0;
-            if(!Number.isInteger(lvl)||lvl<0||lvl>8)throw new Error('A presentation list exceeds the supported nesting depth.');
+            if(!Number.isInteger(lvl)||lvl<0||lvl>8)throw new Error(T('slides.import.error.nesting'));
             var none = pPr && first(pPr, 'a', 'buNone'), auto = pPr && first(pPr, 'a', 'buAutoNum'), chr = pPr && (first(pPr, 'a', 'buChar') || first(pPr, 'a', 'buFont'));
             var bullet = !none && (bulleted || !!chr || !!auto);
             if (!text.trim()) { if (!lastBlank) { lines.push(''); lastBlank = true; } return; }
@@ -148,31 +150,32 @@
     }
 
     async function pptx(buffer, ctx) {
-        if(!(buffer instanceof ArrayBuffer)||buffer.byteLength>8*1024*1024)throw new Error('Choose a PowerPoint file no larger than 8 MiB.');
+        if (ctx.t) { T = ctx.t; }
+        if(!(buffer instanceof ArrayBuffer)||buffer.byteLength>8*1024*1024)throw new Error(T('slides.import.error.fileSize'));
         await ctx.loadScript(ctx.here + 'vendor/jszip-3.10.1/jszip.min.js' + ctx.stamp);
         var kit=window.yavcMdEditor;await ctx.loadScript(kit.here+'import-images.js'+kit.stamp);
         var zip = await window.JSZip.loadAsync(buffer);
-        var entries=Object.values(zip.files);if(entries.length>4096)throw new Error('The presentation has too many archive entries.');
-        entries.forEach(function(entry){var path=entry.unsafeOriginalName||entry.name;if(path.length>512||/^[\/\\]|[\\:\x00-\x1f]/.test(path)||path.split('/').some(function(part){return part==='..'||part==='.';}))throw new Error('The presentation contains an invalid archive path.');});
+        var entries=Object.values(zip.files);if(entries.length>4096)throw new Error(T('slides.import.error.entries'));
+        entries.forEach(function(entry){var path=entry.unsafeOriginalName||entry.name;if(path.length>512||/^[\/\\]|[\\:\x00-\x1f]/.test(path)||path.split('/').some(function(part){return part==='..'||part==='.';}))throw new Error(T('slides.import.error.path'));});
         var presFile = zip.file('ppt/presentation.xml');
-        if (!presFile) { throw new Error('this is not a PowerPoint file: it has no presentation inside'); }
+        if (!presFile) { throw new Error(T('slides.import.error.notPptx')); }
         var budget = { used: 0 };
         var pres = parse(await text(presFile, budget));
         var presRels = await rels(zip, 'ppt/presentation.xml', budget);
         var size = first(pres, 'p', 'sldSz');
         var ratio = size ? (+size.getAttribute('cx') / +size.getAttribute('cy')) : 16 / 9;
         var ids = all(pres, 'p', 'sldId').map(function (s) { return s.getAttributeNS(NS.r, 'id'); });
-        if (ids.length > SLIDES_MAX) { throw new Error('this presentation has ' + ids.length + ' slides, more than the ' + SLIDES_MAX + ' a deck can take'); }
-        var slides = [], pictures = 0, title = '',imageBytes=0,omitted=0,report=['Slide positions, fonts, transitions and animations become native deck layout.'];
+        if (ids.length > SLIDES_MAX) { throw new Error(T('slides.import.error.tooManySlides', { count: ids.length, max: SLIDES_MAX })); }
+        var slides = [], pictures = 0, title = '',imageBytes=0,omitted=0,report=[T('slides.import.report.layout')];
 
         for (var i = 0; i < ids.length; i++) {
             var part = (presRels[ids[i]] || {}).target;
             var f = part && zip.file(part);
-            if (!f) { throw new Error('A slide listed in the presentation is missing.'); }
+            if (!f) { throw new Error(T('slides.import.error.missingSlide')); }
             var doc = parse(await text(f, budget)), links = await rels(zip, part, budget);
             var tree = first(doc, 'p', 'spTree');
             var titleText = '', subtitle = '', bodies = [], extras = [], notes = '',pictureParts=[];
-            if(first(doc,'p','timing'))report.push('Slide '+(i+1)+' has animations that are not imported.');
+            if(first(doc,'p','timing'))report.push(T('slides.import.report.animations',{n:i+1}));
             var shapes = tree ? Array.prototype.filter.call(tree.childNodes, function (c) { return c.nodeType === 1; }) : [];
             shapes.forEach(function (sp) {
                 if (sp.localName === 'sp') {
@@ -185,13 +188,13 @@
                     if (md) { bodies.push({ text: md,plain:plainText(txBody), x: offsetOf(sp).x, y: offsetOf(sp).y, placeholder: !!type, lines: children(txBody, 'a', 'p').length }); }
                 } else if (sp.localName === 'graphicFrame') {
                     var tbl = first(sp, 'a', 'tbl');
-                    if (tbl) { extras.push(tableMarkdown(tbl, links));report.push('Table geometry and cell paragraph breaks on slide '+(i+1)+' are flattened to a native table.'); } else { extras.push('_[A chart or diagram from the original.]_');report.push('A chart or diagram on slide '+(i+1)+' was replaced by a placeholder.'); }
+                    if (tbl) { extras.push(tableMarkdown(tbl, links));report.push(T('slides.import.report.table',{n:i+1})); } else { extras.push('_['+T('slides.import.placeholder.chart')+']_');report.push(T('slides.import.report.chart',{n:i+1})); }
                 } else if (sp.localName === 'pic') {
                     var name = (first(sp, 'p', 'cNvPr') || {}).getAttribute ? first(sp, 'p', 'cNvPr').getAttribute('descr') || first(sp, 'p', 'cNvPr').getAttribute('name') : 'picture';
                     var blip=first(sp,'a','blip'),relationship=blip&&links[blip.getAttributeNS(NS.r,'embed')];
-                    pictureParts.push({slot:extras.length,name:name||'picture',relationship:relationship});extras.push('_[Picture omitted: '+escMarkdown(name||'picture')+']_');
+                    pictureParts.push({slot:extras.length,name:name||T('slides.import.picture'),relationship:relationship});extras.push('_['+T('slides.import.placeholder.picture',{name:escMarkdown(name||T('slides.import.picture'))})+']_');
                 } else if (sp.localName === 'grpSp') {
-                    if(all(sp,'p','pic').length||all(sp,'p','graphicFrame').length)report.push('Grouped pictures or graphics on slide '+(i+1)+' are not imported.');
+                    if(all(sp,'p','pic').length||all(sp,'p','graphicFrame').length)report.push(T('slides.import.report.grouped',{n:i+1}));
                     all(sp, 'p', 'txBody').forEach(function (tb) { var md = bodyMarkdown(tb, links, false); if (md) { bodies.push({ text: md,plain:plainText(tb), x: 0, placeholder: false }); } });
                 }
             });
@@ -224,7 +227,7 @@
             if (i === 0 && !bodies.length) { layout = 'title'; if (!title) { title = titleText; } }
             else if (!bodies.length && !extras.length && titleText) { layout = 'section'; }
             if (layout === 'title') {
-                parts.push('# ' + escMarkdown(titleText || 'Untitled'));
+                parts.push('# ' + escMarkdown(titleText || T('slides.import.untitled')));
                 if (subtitle) { parts.push('## ' + subtitle.replace(/\n+/g, ' ')); }
             } else {
                 if (titleText) { parts.push('## ' + escMarkdown(titleText)); }
@@ -243,10 +246,10 @@
             slides.push(slideSource);
             if (!title && titleText) { title = titleText; }
         }
-        if (!slides.length) { throw new Error('the file has no slides'); }
-        var front = '---\ntitle: ' + JSON.stringify((title || 'An imported deck').replace(/\n/g, ' ')) + '\nsize: ' + JSON.stringify(Math.abs(ratio - 4 / 3) < 0.05 ? '4:3' : '16:9') + '\n---\n';
-        if(omitted)report.push(omitted+' image(s) were omitted because their type, relationship or combined size exceeds the native-image budget.');
-        var output=front+slides.join('\n---\n\n');if(new TextEncoder().encode(output).length>256*1024)throw new Error('The native deck exceeds the 256 KiB import limit.');
+        if (!slides.length) { throw new Error(T('slides.import.error.noSlides')); }
+        var front = '---\ntitle: ' + JSON.stringify((title || T('slides.import.deckTitle')).replace(/\n/g, ' ')) + '\nsize: ' + JSON.stringify(Math.abs(ratio - 4 / 3) < 0.05 ? '4:3' : '16:9') + '\n---\n';
+        if(omitted)report.push(T('slides.import.report.omitted',{count:omitted}));
+        var output=front+slides.join('\n---\n\n');if(new TextEncoder().encode(output).length>256*1024)throw new Error(T('slides.import.error.deckSize'));
         return { text:output, title:title, slides:slides.length, pictures:pictures,omitted:omitted,report:report.slice(0,100) };
     }
 

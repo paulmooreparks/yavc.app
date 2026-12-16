@@ -19,6 +19,7 @@
         });
     }
     function attach(o) {
+        var T = o.t || function (key) { return key; }, esc = window.yavcUtil.esc;
         var id = 'slide-search-scope-' + (++count);
         var bar = null, scope = 'slide', query = null, matches = [], at = -1, error = false, revision = 0;
         function expression() {
@@ -67,25 +68,25 @@
             await o.textPane();
             if (!o.alive() || deck !== o.deck() || owner !== o.current() || query !== savedQuery || scope !== savedScope) return;
             if (!all && savedMatch.slide.text !== savedMatch.text) {
-                collect(); at = -1; if (bar) bar.refresh(); o.say('The slide changed. Review the match before replacing.', true); return;
+                collect(); at = -1; if (bar) bar.refresh(); o.say(T('slides.find.slideChanged'), true); return;
             }
             collect(); at = selectedAt;
             if (!matches.length || error) { if (bar) bar.refresh(); return; }
-            if (all && matches.length >= 10000) { o.say('There are too many matches. Refine the search before replacing all.', true); return; }
+            if (all && matches.length >= 10000) { o.say(T('slides.find.tooMany'), true); return; }
             var selected = all ? matches.slice() : [matches[Math.max(0, Math.min(at, matches.length - 1))]];
-            if (selected.some(function (m) { return o.deck().slides[m.index] !== m.slide || m.slide.text !== m.text || (scope !== 'deck' && m.slide !== o.current()); })) { collect(); at = -1; if (bar) bar.refresh(); o.say('The deck changed. Review the matches before replacing.', true); return; }
+            if (selected.some(function (m) { return o.deck().slides[m.index] !== m.slide || m.slide.text !== m.text || (scope !== 'deck' && m.slide !== o.current()); })) { collect(); at = -1; if (bar) bar.refresh(); o.say(T('slides.find.deckChanged'), true); return; }
             var edits = new Map(), total = o.text().length, budget = Math.max(1048576, total);
-            if ((query.replace || '').length > 262144) { o.say('The replacement text is too large.', true); return; }
+            if ((query.replace || '').length > 262144) { o.say(T('slides.find.replacementTooLarge'), true); return; }
             for (var m of selected) {
                 if (!edits.has(m.slide)) edits.set(m.slide, []);
                 var insert = replacement(m); total += insert.length - (m.to - m.from);
-                if (total > budget) { o.say('The replacement would make the deck too large.', true); return; }
+                if (total > budget) { o.say(T('slides.find.deckTooLarge'), true); return; }
                 edits.get(m.slide).push({ from: m.from, to: m.to, insert: insert });
             }
             o.replace(edits); collect(); at = -1;
             if (matches.length) move(0);
             if (bar) bar.refresh();
-            o.say('Replaced ' + selected.length + (selected.length === 1 ? ' match.' : ' matches.') + (all ? ' Undo is available on each affected slide in Text view.' : ''));
+            o.say(T('slides.find.replaced', { count: selected.length }) + (all ? ' ' + T('slides.find.undoHint') : ''));
         }
         var driver = {
             set: function (q) { query = q; revision++; collect(); at = -1; if (matches.length) move(0); },
@@ -99,7 +100,7 @@
             open: async function () {
                 var deck = o.deck(); await o.textPane(); if (!o.alive() || deck !== o.deck()) return;
                 if (!bar) {
-                    o.place.innerHTML = '<div class="deck-find-scope"><label class="form-label" for="' + id + '">Search</label><div class="form-select-wrap"><select class="form-select" id="' + id + '"><option value="slide">Current Slide</option><option value="deck">Whole Deck</option></select></div><span class="form-help">Searches Markdown, including notes. Results open in the text pane.</span></div>';
+                    o.place.innerHTML = '<div class="deck-find-scope"><label class="form-label" for="' + id + '">' + esc(T('slides.find.scope')) + '</label><div class="form-select-wrap"><select class="form-select" id="' + id + '"><option value="slide">' + esc(T('slides.find.currentSlide')) + '</option><option value="deck">' + esc(T('slides.find.wholeDeck')) + '</option></select></div><span class="form-help">' + esc(T('slides.find.help')) + '</span></div>';
                     o.place.querySelector('select').addEventListener('change', function (e) { scope = e.target.value; driver.set(query); bar.refresh(); });
                     bar = window.yavcMdEditor.findBar(driver); o.place.appendChild(bar.dom);
                 }
