@@ -2130,9 +2130,9 @@
 
         /* === Tabs ========================================================= */
 
-        function tabTitle(t) { return t.resource && t.resource.name || t.name || (t.path ? baseName(t.path) : 'Untitled'); }
+        function tabTitle(t) { return t.resource && t.resource.name || t.name || (t.path ? baseName(t.path) : T('diagrams.tab.untitled')); }
         var tabRowApi = window.yavcDocTabs ? window.yavcDocTabs.attach(el.tabsEl, {
-            application: 'Diagrams',
+            get application() { return T('diagrams.title'); },
             tabs: function () { return tabs.map(function (t) { return { name: tabTitle(t), path: t.path, modified: t.modified }; }); },
             active: function () { return active; },
             activate: function (i) { activateTab(i); },
@@ -2152,6 +2152,23 @@
             return t;
         }
         function stash() { var t = current(); if (t && cm) { t.state = cm.state; } }
+        /* The words that sit beside the drawing for the tab in front: where it is kept, and the keys that work on it. A change of language writes them again. */
+        function showWhere(t) { el.where.textContent = t.path || T('diagrams.where.notSaved'); el.where.title = el.where.textContent; }
+        function showKeys(t) {
+            q('.dg-keys').textContent = t.kind === 'canvas'
+                ? T('diagrams.keys.canvas')
+                : T('diagrams.keys.d2');
+        }
+        /* The host calls this after the window's language changes (the helper's subscribe). It writes again the words kept in the page itself:
+           the tab row, the place and kind beside the drawing, and the keys help for the tab in front. The command table, the toolbars and the menus
+           read their labels each time they are asked for, so commandsChanged() is enough to have the host ask again. */
+        function onLanguageChanged() {
+            if (destroyed) { return; }
+            var t = current();
+            if (t) { showWhere(t); el.kind.textContent = KIND_NAME[t.kind]; showKeys(t); }
+            tabRow();
+            commandsChanged();
+        }
         function activateTab(i) {
             if (!tabs[i]) { return; }
             finishInlineText(false);
@@ -2162,12 +2179,10 @@
             var t = tabs[i];
             showTab(t);
             el.canvas.replaceChildren(t.place);
-            el.where.textContent = t.path || 'Not saved yet'; el.where.title = el.where.textContent;
+            showWhere(t);
             el.kind.textContent = KIND_NAME[t.kind];
             root.setAttribute('data-kind', t.kind);
-            q('.dg-keys').textContent = t.kind === 'canvas'
-                ? 'Tab selects nodes and connectors in drawing order. Shift+Tab selects the previous item and leaves the drawing at the first item. Arrow keys move a node by one pixel, or eight with Shift. N adds a shape, G a group, C connects, R resizes, E reconnects a connector end, Shift+E reconnects its start, and Delete deletes. Ctrl or Command with C, V and D copies, pastes and duplicates. Alt with arrow keys pans. Plus and minus zoom, 0 fits, and 1 shows actual size. Space or the middle mouse button with a drag pans, and so does the Pan tool, which H turns on and off. Scroll bars appear when the drawing is larger than the pane. Escape cancels a drag and returns to Select.'
-                : 'Arrow keys select a shape or connection. Enter edits its label, F2 renames it, N adds a shape, C connects it, Delete deletes it, and Escape returns to Select.';
+            showKeys(t);
             inspected = undefined;
             renderInspector();
             applyDock();
@@ -2216,14 +2231,14 @@
             for (var i = 0; i < tabs.length; i++) {
                 if (tabs[i].path === p) { activateTab(i); if (view) { setView(view); } return true; }
             }
-            if (!resources && (!H.fs || !H.fs.readText)) { say('There is no file service here.', true); return false; }
+            if (!resources && (!H.fs || !H.fs.readText)) { say(T('diagrams.notice.noFileService'), true); return false; }
             var text;
             var resource;
-            try { if (resources) { resource = await resources.read(p); text = resource.text; } else { text = await H.fs.readText(p); } } catch (err) { if (!destroyed) say(p + ' could not be read: ' + ((err && err.message) || err), true); return false; }
+            try { if (resources) { resource = await resources.read(p); text = resource.text; } else { text = await H.fs.readText(p); } } catch (err) { if (!destroyed) say(T('diagrams.notice.readFailed', { path: p, error: (err && err.message) || err }), true); return false; }
             if (destroyed) return false;
-            if (text == null) { say('There is no file at ' + p + '.', true); return false; }
+            if (text == null) { say(T('diagrams.notice.noFileAt', { path: p }), true); return false; }
             var opened = openInTab(text, p, null, view); opened.resource = resource || null; refreshAccess(opened); renderInspector(); commandsChanged();
-            say('Opened ' + p + '.');
+            say(T('diagrams.notice.opened', { name: p }));
             return true;
         }
         async function open(input) {
@@ -2237,20 +2252,20 @@
                 if(mode && !VIEWS.some(function (v) {return v[0]===mode;}))throw new Error('This view is unavailable in Diagrams.');
                 return openPath(input.resource,mode);
             }
-            if (!H.fs || !H.fs.open) { say('There is no file service here, so nothing can be opened.', true); return; }
-            var res = await H.fs.open({ title: 'Open a Diagram', host: root, start: '~', accept: ['.d2', '.mmd', '.mermaid', '.canvas'] }).catch(function (err) { say('The file could not be opened: ' + ((err && err.message) || err), true); return null; });
+            if (!H.fs || !H.fs.open) { say(T('diagrams.notice.noFileServiceOpen'), true); return; }
+            var res = await H.fs.open({ title: T('diagrams.dialog.open.title'), host: root, start: '~', accept: ['.d2', '.mmd', '.mermaid', '.canvas'] }).catch(function (err) { say(T('diagrams.notice.openFailed', { error: (err && err.message) || err }), true); return null; });
             if (!res) { return; }
             if (res.path) { await openPath(res.path); return; }
             var routed = await routeDocument('new', {text: res.text, kind: kindOf(res.name, res.text)}); if (routed) return;
             var t = openInTab(res.text, null, kindOf(res.name, res.text));
             t.modified = true;
-            say('Opened ' + res.name + '.');
+            say(T('diagrams.notice.opened', { name: res.name }));
             commandsChanged();
         }
         function queueSave(t, run) {
             var ticket = t.saveTicket = (t.saveTicket || 0) + 1;
             var pending = (t.saveQueue || Promise.resolve()).then(function () {
-                if (destroyed || tabs.indexOf(t) < 0) { throw new Error('The diagram was closed before its queued save could run.'); }
+                if (destroyed || tabs.indexOf(t) < 0) { throw new Error(T('diagrams.error.closedBeforeSave')); }
                 return run(ticket);
             });
             t.saveQueue = pending.catch(function () { });
@@ -2272,15 +2287,16 @@
         }
         async function writeResource(t, path, submitted) {
             if (resources) {
-                if (t.recoveryConflict) throw new Error('These recovered edits have no matching file revision. Download the source before reopening the file.');
-                if (!t.resource || path !== t.resource.resource) throw new Error('This resource host does not offer Save As yet.');
+                if (t.recoveryConflict) throw new Error(T('diagrams.error.recoveredNoRevision'));
+                if (!t.resource || path !== t.resource.resource) throw new Error(T('diagrams.error.noSaveAsYet'));
                 var accepted = await resources.write(t.resource, submitted);
                 if (!destroyed && tabs.indexOf(t) >= 0) { t.resource = accepted; if (t === current()) { refreshAccess(t); renderInspector(); } }
                 return null;
             }
-            if (!H.fs || !H.fs.writeText) throw new Error('This host cannot save files.');
+            if (!H.fs || !H.fs.writeText) throw new Error(T('diagrams.error.cannotSave'));
             return H.fs.writeText(path, submitted);
         }
+        function savedMessage(path, modified) { return modified ? T('diagrams.notice.savedUnsaved', { name: path }) : T('diagrams.notice.saved', { name: path }); }
         async function save() {
             var t = current();
             if (!t) { return; }
@@ -2288,10 +2304,10 @@
             var submitted = t.text;
             return queueSave(t, async function (ticket) {
                 var path = t.path, err = await writeResource(t, path, submitted);
-                if (err) { t.saveFailed = true; t.modified = true; say('Could not save: ' + err, true); return; }
-                if (saved(t, path, submitted, ticket, false) && t === current()) { say('Saved ' + path + (t.modified ? '; newer edits are still unsaved.' : '.')); }
+                if (err) { t.saveFailed = true; t.modified = true; say(T('diagrams.notice.saveFailed', { error: err }), true); return; }
+                if (saved(t, path, submitted, ticket, false) && t === current()) { say(savedMessage(path, t.modified)); }
             }).catch(function (err) {
-                if (!destroyed && tabs.indexOf(t) >= 0 && t === current()) say('Save was not acknowledged: ' + ((err && err.message) || err), true);
+                if (!destroyed && tabs.indexOf(t) >= 0 && t === current()) say(T('diagrams.notice.saveNotAcknowledged', { error: (err && err.message) || err }), true);
                 throw err;
             });
         }
@@ -2304,12 +2320,12 @@
                 return queueSave(t, async function (ticket) {
                     var accepted = await resources.saveAs(Object.assign({ name: tabTitle(t), sourceResource: t.path },format), captured, { host: root, signal: lifetime.signal, checkName:function(name){
                         var suffix=/\.(d2|mmd|mermaid|canvas)$/i.exec(String(name||'')), kind=suffix && (suffix[1].toLowerCase()==='mmd'||suffix[1].toLowerCase()==='mermaid'?'mermaid':suffix[1].toLowerCase());
-                        return kind===t.kind?null:'Keep the '+EXT[t.kind]+' extension. Use Convert to create a different diagram format.';
+                        return kind===t.kind?null:T('diagrams.notice.keepExtension', { extension: EXT[t.kind] });
                     } });
                     if (accepted) savedAs(t, accepted.resource, captured, ticket, accepted);
-                }).catch(function (err) { if (destroyed) return; if (tabs.indexOf(t) >= 0) say('Save As was not acknowledged: ' + err.message, true); throw err; });
+                }).catch(function (err) { if (destroyed) return; if (tabs.indexOf(t) >= 0) say(T('diagrams.notice.saveAsNotAcknowledged', { error: err.message }), true); throw err; });
             }
-            throw new Error('This host does not offer conditional Save As. Download the source to keep a copy.');
+            throw new Error(T('diagrams.reason.noConditionalSaveAs'));
         }
         function savedAs(t, path, submitted, ticket, accepted) {
             if (!saved(t, path, submitted, ticket, true)) return;
@@ -2325,20 +2341,20 @@
                 t.svg = null; t.size = null; t.cvPending = null; t.state = stateFor(t, t.text);
                 if (t === current()) { showTab(t); el.kind.textContent = KIND_NAME[kind]; root.setAttribute('data-kind', kind); drawNow(); }
             }
-            if (t === current()) { window.yavcUtil.notice(el.tabsEl, ''); el.where.textContent = t.path; el.where.title = el.where.textContent; say('Saved ' + (accepted && accepted.name || path) + (t.modified ? '; newer edits are still unsaved.' : '.')); announce(); }
+            if (t === current()) { window.yavcUtil.notice(el.tabsEl, ''); el.where.textContent = t.path; el.where.title = el.where.textContent; say(savedMessage(accepted && accepted.name || path, t.modified)); announce(); }
         }
         async function newDiagram(style, kind) {
             var routed = await routeDocument('new', {text: style.text, kind: kind}); if (routed) return;
             openInTab(style.text, null, kind, null);
-            say('This is a new ' + style.label.toLowerCase() + '. Save it to keep it.');
+            say(T('diagrams.notice.newDiagram', { style: style.label.toLowerCase() }));
         }
         async function newCanvas(style) {
             await canvasEditor();
-            if (!destroyed) { await newDiagram({ label: 'Canvas', text: window.yavcCanvasModel.template(style).text }, 'canvas'); }
+            if (!destroyed) { await newDiagram({ label: T('diagrams.kind.canvas'), text: window.yavcCanvasModel.template(style).text }, 'canvas'); }
         }
         async function conversion(format) {
             var owner = current(), text = owner && owner.text;
-            if (!owner || format === owner.kind || !['d2', 'canvas'].includes(owner.kind) || !['d2', 'canvas'].includes(format)) throw new Error('Convert between D2 and Canvas diagrams.');
+            if (!owner || format === owner.kind || !['d2', 'canvas'].includes(owner.kind) || !['d2', 'canvas'].includes(format)) throw new Error(T('diagrams.error.convertBetween'));
             await jcanvas();
             var C = await once('conversion', asset('diagram-kit/conversion.js'), 'yavcDiagramConversion'), E = await d2(), result;
             if (owner.kind === 'd2') {
@@ -2346,34 +2362,34 @@
                 result = C.toCanvas(parts[0], parts[1]);
             } else {
                 var got = window.yavcCanvas.read(text), fault = got.problems.find(function (p) { return !p.warning; });
-                if (!got.doc || fault) throw new Error(fault ? fault.message : 'The canvas cannot be read.');
+                if (!got.doc || fault) throw new Error(fault ? fault.message : T('diagrams.error.canvasUnreadable'));
                 var quoted = await E.call('quote', {values:C.labels(got.doc)});
                 result = C.toD2(got.doc, quoted && quoted.values);
                 var compiled = await E.compile({text:result.text});
-                if (!compiled || (compiled.problems || []).length) throw new Error('D2 cannot represent this copy: ' + (compiled && compiled.problems && compiled.problems[0] ? compiled.problems[0].message : 'the result was replaced by another request.'));
+                if (!compiled || (compiled.problems || []).length) throw new Error(T('diagrams.error.d2CannotRepresent', { reason: compiled && compiled.problems && compiled.problems[0] ? compiled.problems[0].message : T('diagrams.error.replacedByRequest') }));
             }
-            if (destroyed || owner !== current() || owner.text !== text) throw new Error('The diagram changed during conversion. Try again.');
+            if (destroyed || owner !== current() || owner.text !== text) throw new Error(T('diagrams.error.changedDuringConversion'));
             return result;
         }
         async function convertDiagram(format) {
             var owner = current(), text = owner && owner.text;
             try {
-                var result = await conversion(format), title = format === 'canvas' ? 'Convert to Canvas' : 'Convert to D2';
+                var result = await conversion(format), title = format === 'canvas' ? T('diagrams.dialog.convert.toCanvas') : T('diagrams.dialog.convert.toD2');
                 var accepted = await window.yavcDialog.open({title:title,className:'dg-conversion-dialog',
-                    body:'<p>The conversion creates an unsaved copy and keeps the original open.</p><ul>' + result.warnings.map(function (warning) { return '<li>' + esc(warning) + '</li>'; }).join('') + '</ul>',
-                    signal:lifetime.signal,buttons:[{id:'cancel',label:'Cancel'},{id:'create',label:'Create Copy',primary:true}]});
+                    body:'<p>' + esc(T('diagrams.dialog.convert.body')) + '</p><ul>' + result.warnings.map(function (warning) { return '<li>' + esc(warning) + '</li>'; }).join('') + '</ul>',
+                    signal:lifetime.signal,buttons:[{id:'cancel',label:T('common.cancel')},{id:'create',label:T('diagrams.dialog.convert.create'),primary:true}]});
                 if (accepted.value !== 'create' || destroyed) return;
-                if (owner !== current() || owner.text !== text) throw new Error('The diagram changed. Convert it again.');
+                if (owner !== current() || owner.text !== text) throw new Error(T('diagrams.error.changedConvertAgain'));
                 if (documentWindows && documentWindows.mode(root) === 'single') { await documentWindows.open(root, 'diagrams', {operation:'new',input:{kind:format,text:result.text}}); return; }
                 stash();var t = makeTab(result.text, null, format, 'preview'); t.modified = true; tabs.push(t); activateTab(tabs.length - 1); await drawNow();
             } catch (error) { if (!destroyed) say(error.message, true); }
         }
         function editInEditor() {
             var t = current();
-            if (!t || !t.path) { say('Save the diagram first, so the Editor can open it.'); return; }
+            if (!t || !t.path) { say(T('diagrams.notice.saveFirstForEditor')); return; }
             if (window.pudlApplets && window.pudlApplets.can && window.pudlApplets.can('open', 'file')) {
                 window.pudlApplets.request('open', { path: t.path, kind: 'file' }, root);
-            } else { say('The Editor is not on this page, so the diagram cannot be opened in it here.', true); }
+            } else { say(T('diagrams.notice.noEditorHere'), true); }
         }
         /* Find, in the text, with the editing kit's find bar; from Preview
            the text comes back beside the drawing first. */
@@ -2397,7 +2413,7 @@
            The last good SVG may be kept on the screen after a mistake, but only the receipt from a successful drawing of this source is exportable. */
         async function drawingForExport(force) {
             var t = current();
-            if (!t) { throw new Error('No diagram is open.'); }
+            if (!t) { throw new Error(T('diagrams.error.noDiagramOpen')); }
             var text = t.text, kind = t.kind, name = stem(t);
             function unchanged() { return !destroyed && current() === t && t.text === text && t.kind === kind; }
             function owns(drawing) { return drawing && drawing.text === text && drawing.kind === kind; }
@@ -2405,17 +2421,17 @@
             if (!drawTimer && drawFlight && drawFlight.tab === t && owns(drawFlight)) { result = await drawFlight.promise; }
             else if (!force && !drawTimer && !drawFlight && owns(t.drawing)) { result = t.drawing; }
             else { result = await drawNow(); }
-            if (!unchanged() || !owns(result)) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
-            if (!result.svg || result.problems.length) { throw new Error('The diagram has a mistake: ' + (result.problems[0] ? result.problems[0].message : 'no current drawing')); }
+            if (!unchanged() || !owns(result)) { throw new Error(T('diagrams.error.changedBeforeDrawingExport')); }
+            if (!result.svg || result.problems.length) { throw new Error(T('diagrams.error.diagramMistake', { reason: result.problems[0] ? result.problems[0].message : T('diagrams.error.noCurrentDrawing') })); }
             return { name: name, svg: result.svg, size: result.size, unchanged: unchanged };
         }
         async function downloadSVG() {
             try {
                 var drawing = await drawingForExport(), name = drawing.name + '.svg';
-                if (!drawing.unchanged()) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
+                if (!drawing.unchanged()) { throw new Error(T('diagrams.error.changedBeforeDrawingExport')); }
                 window.yavcUtil.download(name, new Blob([drawing.svg], { type: 'image/svg+xml' }));
-                say('Downloaded ' + name + '.');
-            } catch (err) { say('The diagram could not be exported: ' + err.message, 'warn'); }
+                say(T('diagrams.notice.downloaded', { name: name }));
+            } catch (err) { say(T('diagrams.notice.exportFailed', { error: err.message }), 'warn'); }
         }
         /* A picture of the drawing at one, two or three times its size, drawn
            from the SVG through an image, which loads nothing from outside.
@@ -2432,13 +2448,13 @@
                     c.height = Math.max(1, Math.round(size.h * scale));
                     var g = c.getContext('2d');
                     g.drawImage(img, 0, 0, c.width, c.height);
-                    c.toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error('the browser could not make the picture')); } }, 'image/png');
+                    c.toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error(T('diagrams.error.pictureNotMade'))); } }, 'image/png');
                 }
                 img.onload = function () {
                     if (typeof img.decode === 'function') { img.decode().then(draw, draw); }
                     else { draw(); }
                 };
-                img.onerror = function () { reject(new Error('the drawing could not be read as a picture')); };
+                img.onerror = function () { reject(new Error(T('diagrams.error.drawingNotPicture'))); };
                 var svg = t.svg;
                 var open = /^\s*(?:<\?xml[^>]*\?>\s*)?<svg\b[^>]*>/.exec(svg);
                 if (open && !/\swidth\s*=/.test(open[0])) {
@@ -2452,15 +2468,15 @@
             try {
                 var drawing = await drawingForExport(), name = drawing.name + (scale > 1 ? '@' + scale + 'x' : '') + '.png';
                 var blob = await pngOf(drawing, scale);
-                if (!drawing.unchanged()) { throw new Error('The diagram changed before its picture could be exported. Try again.'); }
-                window.yavcUtil.download(name, blob); say('Downloaded ' + name + '.');
-            } catch (err) { say('The picture could not be made: ' + err.message, 'warn'); }
+                if (!drawing.unchanged()) { throw new Error(T('diagrams.error.changedBeforePictureExport')); }
+                window.yavcUtil.download(name, blob); say(T('diagrams.notice.downloaded', { name: name }));
+            } catch (err) { say(T('diagrams.notice.pictureFailed', { error: err.message }), 'warn'); }
         }
         function downloadSource() {
             var t = current();
             if (!t) { return; }
             window.yavcUtil.download(tabTitle(t), new Blob([t.text], { type: 'text/plain' }));
-            say('Downloaded ' + tabTitle(t) + '.');
+            say(T('diagrams.notice.downloaded', { name: tabTitle(t) }));
         }
         /* The diagram as a fenced block, which the Editor and Slides draw
            wherever it is pasted, and which carries its source with it
@@ -2472,8 +2488,8 @@
             var longest = (t.text.match(/`+/g) || []).reduce(function (length, run) { return Math.max(length, run.length); }, 2);
             var fence = '`'.repeat(longest + 1);
             var block = fence + (t.kind === 'canvas' ? 'canvas' : t.kind === 'd2' ? 'd2' : 'mermaid') + '\n' + t.text.replace(/\s+$/, '') + '\n' + fence + '\n';
-            window.yavcUtil.clipboard.writeText(block).then(function () { say('Copied as a fenced block. Paste it into a document in the Editor or a slide.'); },
-                function () { say('The clipboard could not be written to.', true); });
+            window.yavcUtil.clipboard.writeText(block).then(function () { say(T('diagrams.notice.copiedEmbed')); },
+                function () { say(T('diagrams.notice.clipboardFailed'), true); });
         }
         /* D2's own formatting of the text (decision 5), as one change. */
         /* A canvas's text written in the stable form (docs/canvas-design.md,
@@ -2491,22 +2507,22 @@
             if (t && t.kind === 'canvas') {
                 tidyCanvas(t.text).then(function (out) {
                     if (destroyed || t !== current() || t.text !== original || readOnly(t)) return;
-                    if (out.problem) { say('The text has a mistake in it, so it was not tidied. Put the mistake right first.', 'warn'); return; }
-                    if (out.text === t.text) { say('The text was tidy already.'); return; }
+                    if (out.problem) { say(T('diagrams.notice.tidyMistake'), 'warn'); return; }
+                    if (out.text === t.text) { say(T('diagrams.notice.tidyAlready')); return; }
                     replaceText(out.text);
-                    say('Tidied the text. Undo puts it back as it was.');
-                }).catch(function (err) { say('The text could not be tidied: ' + err.message, true); });
+                    say(T('diagrams.notice.tidied'));
+                }).catch(function (err) { say(T('diagrams.notice.tidyFailed', { error: err.message }), true); });
                 return;
             }
             if (!t || t.kind !== 'd2') { return; }
             d2().then(function (E) { return E.call('format', { text: t.text }); }).then(function (out) {
                 if (destroyed || t !== current() || t.text !== original || readOnly(t)) return;
                 if (!out) { return; }
-                if (out.problems && out.problems.length) { say('The text has a mistake in it, so it was not tidied. Put the mistake right first.', 'warn'); return; }
-                if (out.text === t.text) { say('The text was tidy already.'); return; }
+                if (out.problems && out.problems.length) { say(T('diagrams.notice.tidyMistake'), 'warn'); return; }
+                if (out.text === t.text) { say(T('diagrams.notice.tidyAlready')); return; }
                 replaceText(out.text);
-                say('Tidied the text. Undo puts it back as it was.');
-            }).catch(function (err) { say('The text could not be tidied: ' + err.message, true); });
+                say(T('diagrams.notice.tidied'));
+            }).catch(function (err) { say(T('diagrams.notice.tidyFailed', { error: err.message }), true); });
         }
 
         /* === Snapshots and continuity ===================================== */
@@ -2547,7 +2563,7 @@
         function cmd(id, label, glyph, run, more) {
             var c = Object.assign({ id: id, label: label, glyph: glyph || undefined, run: run }, more || {});
             if (/^(cv-|shape-)/.test(id) || id === 'connect') {
-                c.toolbarLabel = function () { return (typeof c.label === 'function' ? c.label.call(c) : c.label) + (/^cv-/.test(id) ? ' (Canvas)' : ' (D2)'); };
+                c.toolbarLabel = function () { return (typeof c.label === 'function' ? c.label.call(c) : c.label) + (/^cv-/.test(id) ? T('diagrams.command.suffix.canvas') : T('diagrams.command.suffix.d2')); };
             }
             if (c.builtIn) { c.shortcut = window.yavcUtil.shortcut(c.builtIn); c.bind = false; delete c.builtIn; }
             return c;
@@ -2561,12 +2577,12 @@
             var t = current();
             if (readOnly(t)) return mutationWhy(t);
             if (t && t.kind === 'canvas') { return canvasWhy(needs); }
-            if (!t || t.kind !== 'd2') { return 'Only D2 diagrams and canvases are edited on their drawings.'; }
-            if (t.problems && t.problems.length) { return 'The text has a mistake in it; put it right first.'; }
-            if (!t.canvas || t.outlineText !== t.text) { return 'The drawing is not ready yet.'; }
+            if (!t || t.kind !== 'd2') { return T('diagrams.reason.onlyD2Canvas'); }
+            if (t.problems && t.problems.length) { return T('diagrams.reason.textMistake'); }
+            if (!t.canvas || t.outlineText !== t.text) { return T('diagrams.reason.drawingNotReady'); }
             var k = t.canvas.selected();
-            if (needs === true && !k) { return 'Select a shape or a connection first.'; }
-            if (needs === 'shape' && (!k || isConnection(k))) { return 'Select a shape first.'; }
+            if (needs === true && !k) { return T('diagrams.reason.selectShapeOrConnection'); }
+            if (needs === 'shape' && (!k || isConnection(k))) { return T('diagrams.reason.selectShape'); }
             return null;
         }
         var textEditing = null;
@@ -2580,71 +2596,71 @@
         }
         function commandTable() {
             var table = [
-                cmd('new', 'New Diagram', 'file', null, { items: D2_STYLES.map(function (s) { return { id: 'new-' + s.id, label: s.label, run: function () { newDiagram(s, 'd2'); } }; }) }),
-                cmd('new-mermaid', 'New Mermaid Diagram', 'file', null, { items: MERMAID_STYLES.map(function (s) { return { id: 'new-' + s.id, label: s.label, run: function () { newDiagram(s, 'mermaid'); } }; }) }),
-                cmd('new-canvas', 'New Canvas', 'file', null, { items: CANVAS_STYLES.map(function (s) { return { id: 'new-canvas-' + s[0], label: s[1], run: function () { return newCanvas(s[0]); } }; }) }),
-                cmd('convert-canvas', 'Convert to Canvas…', 'copy', function () { return convertDiagram('canvas'); }, {hidden:function(){return !isD2();}}),
-                cmd('convert-d2', 'Convert to D2…', 'copy', function () { return convertDiagram('d2'); }, {hidden:function(){return !isCanvas();}}),
-                cmd('open', 'Open…', 'folder', open, { shortcut: 'Mod+O' }),
-                cmd('save', 'Save', 'yavc-save', saveCommand, { shortcut: 'Mod+S', label: function () { var s = saveStandIn(); return s ? s.label : 'Save'; }, glyph: function () { var s = saveStandIn(); return s && s.glyph || 'yavc-save'; }, disabled: function () { var s = saveStandIn(); if (s) { return s.disabled; } var t = current(); return !t || (resources ? !t.path ? !resources.canSaveAs() : !resources.canWrite(t.resource) : !t.path || !H.fs || !H.fs.writeText); }, reason: function () { var s = saveStandIn(); if (s) { return s.reason; } var t = current(); return mutationWhy(t) || (!resources && t && !t.path ? 'This host cannot create a destination. Download the source.' : t && t.recoveryConflict ? 'Recovered edits have no matching file revision. Use Save As or download the source.' : undefined); } }),
-                cmd('save-as', 'Save As…', 'yavc-save-as', saveAs, { disabled: function () { return !current() || !resources || !resources.canSaveAs(); }, reason: function () { return !resources || !resources.canSaveAs() ? 'This host does not offer conditional Save As. Download the source to keep a copy.' : undefined; } }),
-                cmd('close-diagram', 'Close Diagram', null, function () { closeTab(active); }, { disabled: function () { return !current(); } }),
-                cmd('undo', 'Undo', 'yavc-undo', function () { if (cm && !readOnly(current())) { CM.undo(cm); } }, { builtIn: 'Mod-z', glyphOnly: true, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
-                cmd('redo', 'Redo', 'yavc-redo', function () { if (cm && !readOnly(current())) { CM.redo(cm); } }, { builtIn: 'Mod-y', glyphOnly: true, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
+                cmd('new', T('diagrams.command.new'), 'file', null, { items: D2_STYLES.map(function (s) { return { id: 'new-' + s.id, label: s.label, run: function () { newDiagram(s, 'd2'); } }; }) }),
+                cmd('new-mermaid', T('diagrams.command.newMermaid'), 'file', null, { items: MERMAID_STYLES.map(function (s) { return { id: 'new-' + s.id, label: s.label, run: function () { newDiagram(s, 'mermaid'); } }; }) }),
+                cmd('new-canvas', T('diagrams.command.newCanvas'), 'file', null, { items: CANVAS_STYLES.map(function (s) { return { id: 'new-canvas-' + s[0], label: s[1], run: function () { return newCanvas(s[0]); } }; }) }),
+                cmd('convert-canvas', T('diagrams.command.convertCanvas'), 'copy', function () { return convertDiagram('canvas'); }, {hidden:function(){return !isD2();}}),
+                cmd('convert-d2', T('diagrams.command.convertD2'), 'copy', function () { return convertDiagram('d2'); }, {hidden:function(){return !isCanvas();}}),
+                cmd('open', T('diagrams.command.open'), 'folder', open, { shortcut: 'Mod+O' }),
+                cmd('save', T('diagrams.command.save'), 'yavc-save', saveCommand, { shortcut: 'Mod+S', label: function () { var s = saveStandIn(); return s ? s.label : T('diagrams.command.save'); }, glyph: function () { var s = saveStandIn(); return s && s.glyph || 'yavc-save'; }, disabled: function () { var s = saveStandIn(); if (s) { return s.disabled; } var t = current(); return !t || (resources ? !t.path ? !resources.canSaveAs() : !resources.canWrite(t.resource) : !t.path || !H.fs || !H.fs.writeText); }, reason: function () { var s = saveStandIn(); if (s) { return s.reason; } var t = current(); return mutationWhy(t) || (!resources && t && !t.path ? T('diagrams.reason.noDestination') : t && t.recoveryConflict ? T('diagrams.reason.recoveredSaveAs') : undefined); } }),
+                cmd('save-as', T('diagrams.command.saveAs'), 'yavc-save-as', saveAs, { disabled: function () { return !current() || !resources || !resources.canSaveAs(); }, reason: function () { return !resources || !resources.canSaveAs() ? T('diagrams.reason.noConditionalSaveAs') : undefined; } }),
+                cmd('close-diagram', T('diagrams.command.closeDiagram'), null, function () { closeTab(active); }, { disabled: function () { return !current(); } }),
+                cmd('undo', T('diagrams.command.undo'), 'yavc-undo', function () { if (cm && !readOnly(current())) { CM.undo(cm); } }, { builtIn: 'Mod-z', glyphOnly: true, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
+                cmd('redo', T('diagrams.command.redo'), 'yavc-redo', function () { if (cm && !readOnly(current())) { CM.redo(cm); } }, { builtIn: 'Mod-y', glyphOnly: true, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
                 ...(editingText() ? editingText().commands() : []),
-                cmd('find', 'Find and Replace…', 'search', openFind, { builtIn: 'Mod-f' }),
-                cmd('language-restart', 'Restart Language Assistance', 'reload', function () { if (lsp && cm) { lsp.restart(); cm.dispatch({ effects: lspComp.reconfigure(lsp.extension('canvas', readOnly(current()))) }); } }, { hidden: function () { return !isCanvas(); }, disabled: function () { return !lsp || !cm; } }),
-                cmd('go-to-line', 'Go to Line…', null, goToLine, { builtIn: 'Mod-Alt-g' }),
-                cmd('edit-in-editor', 'Open in the Editor', 'pencil', editInEditor, { disabled: function () { var c = current(); return !(c && c.path); } }),
-                cmd('export-svg', 'Download as SVG', 'download', downloadSVG, { disabled: function () { return !drawable(); } }),
-                cmd('export-png', 'Download as PNG', 'download', null, { disabled: function () { return !drawable(); }, items: [1, 2, 3].map(function (k) { return { id: 'export-png-' + k, label: k === 1 ? 'Actual Size' : k + ' Times the Size', run: function () { return downloadPNG(k); } }; }) }),
-                cmd('export-source', 'Download the Text', 'download', downloadSource, { disabled: function () { return !current(); } }),
-                cmd('copy-embed', 'Copy as Embed', 'copy', copyEmbed, { disabled: function () { return !current(); } }),
-                cmd('format-text', 'Tidy the Text', 'code', formatText, { hidden: function () { return !isD2() && !isCanvas(); }, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
-                cmd('shape-add', 'Add Shape', 'plus', function () { addShape(false); }, { builtIn: 'n', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(false); }, reason: function () { return whyNot(false); } }),
-                cmd('shape-add-inside', 'Add Shape Inside', null, function () { addShape(true); }, { builtIn: 'Shift-n', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
-                cmd('connect', 'Connect To…', 'yavc-connect', function () { if (connecting) { stopConnect('Stopped connecting.'); } else { startConnect(); } }, { builtIn: 'c', hidden: function () { return !isD2(); }, checked: function () { return !!connecting; }, disabled: function () { return !connecting && !!whyNot('shape'); }, reason: function () { return connecting ? null : whyNot('shape'); } }),
-                cmd('shape-label', 'Edit Label…', 'pencil', function () { editLabel(); }, { builtIn: 'Enter', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(true); }, reason: function () { return whyNot(true); } }),
-                cmd('shape-rename', 'Rename…', null, renameShape, { builtIn: 'F2', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
-                { id: 'shape-type', label: 'Shape', glyph: 'square', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); },
+                cmd('find', T('diagrams.command.find'), 'search', openFind, { builtIn: 'Mod-f' }),
+                cmd('language-restart', T('diagrams.command.languageRestart'), 'reload', function () { if (lsp && cm) { lsp.restart(); cm.dispatch({ effects: lspComp.reconfigure(lsp.extension('canvas', readOnly(current()))) }); } }, { hidden: function () { return !isCanvas(); }, disabled: function () { return !lsp || !cm; } }),
+                cmd('go-to-line', T('diagrams.command.goToLine'), null, goToLine, { builtIn: 'Mod-Alt-g' }),
+                cmd('edit-in-editor', T('diagrams.command.editInEditor'), 'pencil', editInEditor, { disabled: function () { var c = current(); return !(c && c.path); } }),
+                cmd('export-svg', T('diagrams.command.exportSvg'), 'download', downloadSVG, { disabled: function () { return !drawable(); } }),
+                cmd('export-png', T('diagrams.command.exportPng'), 'download', null, { disabled: function () { return !drawable(); }, items: [1, 2, 3].map(function (k) { return { id: 'export-png-' + k, label: k === 1 ? T('diagrams.command.exportPng.actual') : T('diagrams.command.exportPng.times', { count: k }), run: function () { return downloadPNG(k); } }; }) }),
+                cmd('export-source', T('diagrams.command.exportSource'), 'download', downloadSource, { disabled: function () { return !current(); } }),
+                cmd('copy-embed', T('diagrams.command.copyEmbed'), 'copy', copyEmbed, { disabled: function () { return !current(); } }),
+                cmd('format-text', T('diagrams.command.formatText'), 'code', formatText, { hidden: function () { return !isD2() && !isCanvas(); }, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
+                cmd('shape-add', T('diagrams.command.shapeAdd'), 'plus', function () { addShape(false); }, { builtIn: 'n', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(false); }, reason: function () { return whyNot(false); } }),
+                cmd('shape-add-inside', T('diagrams.command.shapeAddInside'), null, function () { addShape(true); }, { builtIn: 'Shift-n', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
+                cmd('connect', T('diagrams.command.connect'), 'yavc-connect', function () { if (connecting) { stopConnect(T('diagrams.notice.stoppedConnecting')); } else { startConnect(); } }, { builtIn: 'c', hidden: function () { return !isD2(); }, checked: function () { return !!connecting; }, disabled: function () { return !connecting && !!whyNot('shape'); }, reason: function () { return connecting ? null : whyNot('shape'); } }),
+                cmd('shape-label', T('diagrams.command.shapeLabel'), 'pencil', function () { editLabel(); }, { builtIn: 'Enter', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(true); }, reason: function () { return whyNot(true); } }),
+                cmd('shape-rename', T('diagrams.command.shapeRename'), null, renameShape, { builtIn: 'F2', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
+                { id: 'shape-type', label: T('diagrams.command.shapeType'), glyph: 'square', hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); },
                     current: function () { var t = current(), s = t && shapeOf(t, selection()); var f = s && SHAPES.find(function (x) { return x[0] === s.shape; }); return f ? f[1] : null; },
                     items: SHAPES.map(function (sh) { return { id: 'shape-type-' + sh[0], label: sh[1], choice: 'dg-shape', value: sh[0], checked: function () { var t = current(), s = t && shapeOf(t, selection()); return !!s && s.shape === sh[0]; }, run: function () { setShape(sh[0]); } }; }) },
-                { id: 'tool-select', label: 'Select', glyph: 'yavc-select', hidden: function () { return !isD2() && !isCanvas(); },
+                { id: 'tool-select', label: T('diagrams.command.toolSelect'), glyph: 'yavc-select', hidden: function () { return !isD2() && !isCanvas(); },
                     checked: function () { return !tool && !canvasPan; }, run: function () { setTool(null); } }
             ].concat(PALETTE.map(function (k) {
                 return { id: 'tool-' + k[0], label: k[1], glyph: 'yavc-shape-' + k[0], // check-ignore(glyph-defined): one glyph for each PALETTE kind, each defined on :root in diagrams.css as --glyph-yavc-shape-<kind>
                     hidden: function () { return (!isD2() && !isCanvas()) || (k[0] === 'rounded' && !isCanvas()); }, disabled: function () { return !!whyNot(false); }, reason: function () { return whyNot(false); },
                     checked: function () { return tool === k[0]; }, run: function () { setTool(tool === k[0] ? null : k[0]); } };
             })).concat([
-                cmd('shape-move-into', 'Move Into…', null, moveInto, { hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
-                cmd('shape-move-top', 'Move to the Top', null, function () { moveTo(selection(), null); }, { hidden: function () { return !isD2(); }, disabled: function () { var k = selection(); return !!whyNot('shape') || !k || k.indexOf('.') < 0; }, reason: function () { var w = whyNot('shape'), k = selection(); return w || (!k || k.indexOf('.') < 0 ? 'It is at the top already.' : null); } }),
-                cmd('shape-delete', 'Delete', 'yavc-bin', deleteSelected, { builtIn: 'Delete', danger: true, hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(true); }, reason: function () { return whyNot(true); } }),
-                cmd('redraw', 'Draw Again', 'reload', function () { drawNow(); }),
-                cmd('toggle-inspector', 'Show the Inspector', 'panel', toggleInspector, { hidden: function () { return !isD2() && !isCanvas(); }, checked: function () { return !!settings.inspector; } }),
-                cmd('toggle-outline', 'Show the Outline', 'panel', toggleOutline, { hidden: function () { return !isCanvas() && !isD2(); }, checked: function () { return !!settings.outline; } }),
-                cmd('fit', 'Fit the Drawing to the Pane', 'maximize', function () { if (isCanvas()) { var t = current(); if (t.cv) { t.cv.fit(); } return; } settings.fit = !settings.fit; applyFit(); keepSetting('fit', settings.fit); commandsChanged(); }, { checked: function () { return !isCanvas() && !!settings.fit; } }),
-                { id: 'dock', label: 'Drawing', glyph: 'dock', current: function () { var d = DOCKS.find(function (x) { return x[0] === settings.dock; }); return d ? d[1] : null; },
+                cmd('shape-move-into', T('diagrams.command.shapeMoveInto'), null, moveInto, { hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot('shape'); }, reason: function () { return whyNot('shape'); } }),
+                cmd('shape-move-top', T('diagrams.command.shapeMoveTop'), null, function () { moveTo(selection(), null); }, { hidden: function () { return !isD2(); }, disabled: function () { var k = selection(); return !!whyNot('shape') || !k || k.indexOf('.') < 0; }, reason: function () { var w = whyNot('shape'), k = selection(); return w || (!k || k.indexOf('.') < 0 ? T('diagrams.reason.atTopAlready') : null); } }),
+                cmd('shape-delete', T('diagrams.command.shapeDelete'), 'yavc-bin', deleteSelected, { builtIn: 'Delete', danger: true, hidden: function () { return !isD2(); }, disabled: function () { return !!whyNot(true); }, reason: function () { return whyNot(true); } }),
+                cmd('redraw', T('diagrams.command.redraw'), 'reload', function () { drawNow(); }),
+                cmd('toggle-inspector', T('diagrams.command.toggleInspector'), 'panel', toggleInspector, { hidden: function () { return !isD2() && !isCanvas(); }, checked: function () { return !!settings.inspector; } }),
+                cmd('toggle-outline', T('diagrams.command.toggleOutline'), 'panel', toggleOutline, { hidden: function () { return !isCanvas() && !isD2(); }, checked: function () { return !!settings.outline; } }),
+                cmd('fit', T('diagrams.command.fit'), 'maximize', function () { if (isCanvas()) { var t = current(); if (t.cv) { t.cv.fit(); } return; } settings.fit = !settings.fit; applyFit(); keepSetting('fit', settings.fit); commandsChanged(); }, { checked: function () { return !isCanvas() && !!settings.fit; } }),
+                { id: 'dock', label: T('diagrams.command.dock'), glyph: 'dock', current: function () { var d = DOCKS.find(function (x) { return x[0] === settings.dock; }); return d ? d[1] : null; },
                     items: DOCKS.map(function (d) { return { id: 'dock-' + d[0], label: d[1], choice: 'dg-dock', value: d[0], checked: function () { return settings.dock === d[0]; }, run: function () { setDock(d[0]); } }; }) }
             ]);
             VIEWS.forEach(function (v) {
-                table.push({ id: 'view-' + v[0], label: v[0] === 'preview' ? function () { return isD2() || isCanvas() ? 'Visual' : 'Preview'; } : v[1], choice: 'dg-view', choiceLabel: 'View', value: v[0], checked: function () { return viewOf(current()) === v[0]; }, run: function () { setView(v[0]); } });
+                table.push({ id: 'view-' + v[0], label: v[0] === 'preview' ? function () { return isD2() || isCanvas() ? T('diagrams.command.view.visual') : T('diagrams.command.view.preview'); } : v[1], choice: 'dg-view', choiceLabel: T('diagrams.command.view.choice'), value: v[0], checked: function () { return viewOf(current()) === v[0]; }, run: function () { setView(v[0]); } });
             });
             /* The host's own commands. One that stands in place of Save keeps its command, for its own shortcut, and has no row in a menu. */
             var hostRows = hostCommands.declared.map(function (d) {
                 return { id: 'host-' + d.id, label: d.label, glyph: d.glyph, shortcut: d.shortcut, hidden: function () { return !hostState(d).present; }, disabled: function () { return hostState(d).disabled; }, reason: function () { return hostState(d).reason; }, run: function () { return hostRun(d); } };
             });
             return table.concat(hostRows, canvasCommands(), commonToolbar ? commonToolbar.commands() : [], [
-                cmd('drawing-tool', 'Drawing Tool', 'square', null, { hidden: function () { return !isD2() && !isCanvas(); }, items: ['tool-select'].concat(PALETTE.map(function (k) { return 'tool-' + k[0]; })) }),
-                cmd('view-mode', 'View', 'panel', null, { toolbarChoice: 'dg-view', toolbarPriority: 50, items: ['view-preview', 'view-text', 'view-split'] })
+                cmd('drawing-tool', T('diagrams.command.drawingTool'), 'square', null, { hidden: function () { return !isD2() && !isCanvas(); }, items: ['tool-select'].concat(PALETTE.map(function (k) { return 'tool-' + k[0]; })) }),
+                cmd('view-mode', T('diagrams.command.viewMode'), 'panel', null, { toolbarChoice: 'dg-view', toolbarPriority: 50, items: ['view-preview', 'view-text', 'view-split'] })
             ]);
         }
         function toolbars() {
             if (commonToolbar) { return []; }
-            return [{ label: 'Diagrams', ribbon: 'hide', groups: [
-                { label: 'File', glyph: 'file', priority: 3, items: ['new', 'open', 'save', 'export-svg', 'export-png'] },
-                { label: 'Edit', glyph: 'pencil', priority: 4, items: ['undo', 'redo', 'find', 'format-text', 'copy-embed'] },
-                { label: 'Shape', glyph: 'square', priority: 5, items: ['shape-add', 'connect', 'shape-label', 'shape-type', 'shape-delete', 'cv-new', 'cv-connect', 'cv-delete', 'cv-pan', 'cv-zoom-in', 'cv-zoom-out'] },
-                { label: 'View', glyph: 'panel', priority: 1, end: true, items: [{ choice: 'dg-view' }, 'dock', 'fit', 'toggle-inspector', 'toggle-outline'] }
+            return [{ label: T('diagrams.title'), ribbon: 'hide', groups: [
+                { label: T('diagrams.menu.file'), glyph: 'file', priority: 3, items: ['new', 'open', 'save', 'export-svg', 'export-png'] },
+                { label: T('diagrams.menu.edit'), glyph: 'pencil', priority: 4, items: ['undo', 'redo', 'find', 'format-text', 'copy-embed'] },
+                { label: T('diagrams.menu.shape'), glyph: 'square', priority: 5, items: ['shape-add', 'connect', 'shape-label', 'shape-type', 'shape-delete', 'cv-new', 'cv-connect', 'cv-delete', 'cv-pan', 'cv-zoom-in', 'cv-zoom-out'] },
+                { label: T('diagrams.menu.view'), glyph: 'panel', priority: 1, end: true, items: [{ choice: 'dg-view' }, 'dock', 'fit', 'toggle-inspector', 'toggle-outline'] }
             ] }];
         }
         /* Diagrams' help is a page of the site, /help/diagrams, which the
@@ -2660,10 +2676,10 @@
                 fileItems.splice(at + 1, 0, 'host-' + d.id);
             });
             return { titles: [
-                { label: 'Diagrams', glyph: 'document', items: H.identity ? H.identity(root, []) : [] },
-                { id: 'file', label: 'File', glyph: 'file', items: fileItems },
-                { id: 'edit', label: 'Edit', glyph: 'pencil', items: ['undo', 'redo', '-', 'cv-copy', 'cv-paste', 'cv-duplicate', 'cv-delete', 'copy-embed', '-', 'cv-select-all', 'cv-select-items', '-', 'find', 'go-to-line', 'cv-next', 'cv-previous', '-', 'format-text', 'redraw', 'language-restart'] },
-                { id: 'shape', label: 'Shape', glyph: 'square', items: (isD2() || isCanvas() ? [{ label: 'Drawing Tool', glyph: 'square', items: ['tool-select'].concat(PALETTE.map(function (k) { return 'tool-' + k[0]; })) }, '-'] : []).concat(['shape-add', 'shape-add-inside', 'connect', 'cv-new', 'cv-add-picture', 'cv-group', 'cv-connect', 'cv-reconnect-start', 'cv-reconnect-end', 'cv-resize', 'cv-edit-text', '-', { label: 'Align and Distribute', items: ['cv-align-left', 'cv-align-center', 'cv-align-right', 'cv-align-top', 'cv-align-middle', 'cv-align-bottom', '-', 'cv-distribute-horizontal', 'cv-distribute-vertical'] }, '-', 'shape-label', 'shape-rename', 'shape-type', '-', 'shape-move-into', 'shape-move-top', 'cv-left', 'cv-right', 'cv-up', 'cv-down', 'cv-forward', 'cv-back', '-', 'shape-delete']) }
+                { label: T('diagrams.title'), glyph: 'document', items: H.identity ? H.identity(root, []) : [] },
+                { id: 'file', label: T('diagrams.menu.file'), glyph: 'file', items: fileItems },
+                { id: 'edit', label: T('diagrams.menu.edit'), glyph: 'pencil', items: ['undo', 'redo', '-', 'cv-copy', 'cv-paste', 'cv-duplicate', 'cv-delete', 'copy-embed', '-', 'cv-select-all', 'cv-select-items', '-', 'find', 'go-to-line', 'cv-next', 'cv-previous', '-', 'format-text', 'redraw', 'language-restart'] },
+                { id: 'shape', label: T('diagrams.menu.shape'), glyph: 'square', items: (isD2() || isCanvas() ? [{ label: T('diagrams.command.drawingTool'), glyph: 'square', items: ['tool-select'].concat(PALETTE.map(function (k) { return 'tool-' + k[0]; })) }, '-'] : []).concat(['shape-add', 'shape-add-inside', 'connect', 'cv-new', 'cv-add-picture', 'cv-group', 'cv-connect', 'cv-reconnect-start', 'cv-reconnect-end', 'cv-resize', 'cv-edit-text', '-', { label: T('diagrams.menu.alignDistribute'), items: ['cv-align-left', 'cv-align-center', 'cv-align-right', 'cv-align-top', 'cv-align-middle', 'cv-align-bottom', '-', 'cv-distribute-horizontal', 'cv-distribute-vertical'] }, '-', 'shape-label', 'shape-rename', 'shape-type', '-', 'shape-move-into', 'shape-move-top', 'cv-left', 'cv-right', 'cv-up', 'cv-down', 'cv-forward', 'cv-back', '-', 'shape-delete']) }
             ], into: { view: ['view-preview', 'view-text', 'view-split', '-', 'dock', 'fit', 'toggle-inspector', 'toggle-outline'].concat(commonToolbar ? ['-', 'common-toolbar-show', 'common-toolbar-customize'] : [], ['-', 'cv-pan', 'cv-pan-left', 'cv-pan-right', 'cv-pan-up', 'cv-pan-down', 'cv-zoom-in', 'cv-zoom-out', 'cv-actual']) } };
         }
         root.addEventListener('pudl:contextmenu', function (e) {
@@ -2704,7 +2720,7 @@
                 var resourceAPI = await once('resources', asset('content-kit/resources.js'), 'yavcContentResources');
                 resources = resourceAPI.create(resourceHost);
                 recovery = await once('recovery', asset('content-kit/recovery.js'), 'yavcContentRecovery');
-                if (recovery.version !== 1 || typeof resources.baseline !== 'function' || typeof resources.canSaveAs !== 'function') throw new Error('The content recovery modules are incompatible. Reload with matching package assets.');
+                if (recovery.version !== 1 || typeof resources.baseline !== 'function' || typeof resources.canSaveAs !== 'function') throw new Error(T('diagrams.error.recoveryIncompatible'));
             }
             CM = await got[0].libs();
             lspComp = new CM.Compartment();
@@ -2712,7 +2728,7 @@
                 var languageServices = await got[0].languageServices();
                 if (destroyed) { return; }
                 lsp = languageServices.create(CM, function (message, detail) { say(message, detail && detail.persistent ? 'warn' : true); });
-            } catch (err) { if (!destroyed) { say('Language assistance could not load. Text editing remains available.', 'warn'); } }
+            } catch (err) { if (!destroyed) { say(T('diagrams.notice.languageAssistanceFailed'), 'warn'); } }
             if (destroyed) { return; }
             if (H.config && H.config.load) { try { Object.assign(settings, (await H.config.load('diagrams', SETTINGS)) || {}); } catch (err) { } }
             if (destroyed) { return; }
@@ -2735,7 +2751,7 @@
                     var restored = null;
                     if (resources && k.path) {
                         try { restored = await recovery.restore(resources, k.path, k.baseline, text); text = restored.text; }
-                        catch (err) { if (destroyed) return; say('A saved tab could not be reopened: ' + err.message, 'warn'); continue; }
+                        catch (err) { if (destroyed) return; say(T('diagrams.notice.tabNotReopened', { error: err.message }), 'warn'); continue; }
                     } else if (text == null && k.path && H.fs && H.fs.readText) { text = await H.fs.readText(k.path).catch(function () { return null; }); }
                     if (destroyed) return;
                     if (text == null) { continue; }
@@ -2762,11 +2778,11 @@
                 var oldTabs = tabs.slice(), front = current(), split = await documentWindows.split(root, 'diagrams', resources ? resourceSnapshot() : legacySnapshot());
                 split.moved.forEach(function (i) { var at = tabs.indexOf(oldTabs[i]); if (at >= 0) { var removed = tabs.splice(at, 1)[0]; if (removed.canvas) removed.canvas.destroy(); if (removed.cv) removed.cv.destroy(); } });
                 active = -1; activateTab(tabs.indexOf(front)); if (snap) snap.flush();
-                if (split.error) say('Some recovered documents remain together. ' + split.error, 'warn');
+                if (split.error) say(T('diagrams.notice.recoveredTogether', { error: split.error }), 'warn');
             }
-            if (tabs.some(function (t) { return t.recoveryConflict; })) say('Recovered edits have no matching file revision. ' + (resources && resources.canSaveAs() ? 'Use Save As to keep a copy, or download the source.' : 'Download the source to keep a copy before reopening the file.') + ' The file has not been overwritten.', 'warn');
+            if (tabs.some(function (t) { return t.recoveryConflict; })) say(resources && resources.canSaveAs() ? T('diagrams.notice.recoveredConflictSaveAs') : T('diagrams.notice.recoveredConflictDownload'), 'warn');
             announce();
-        })().catch(function (err) { startupFailed=true;if (!destroyed) { root.innerHTML = '<div class="notice danger" role="alert"><div class="notice-content"><p class="notice-title">Diagrams could not start</p><p class="notice-body">' + esc(err.message) + '</p></div></div>'; } });
+        })().catch(function (err) { startupFailed=true;if (!destroyed) { root.innerHTML = '<div class="notice danger" role="alert"><div class="notice-content"><p class="notice-title">' + esc(T('diagrams.startup.failed')) + '</p><p class="notice-body">' + esc(err.message) + '</p></div></div>'; } });
 
         /* === The live actions (actions.json, decision 13) ================= */
 
@@ -2845,7 +2861,7 @@
                     if (err) { throw new Error('could not save: ' + err); }
                     if (destroyed || tabs.indexOf(t) < 0) { throw new Error('The file was saved after its diagram was closed.'); }
                     saved(t, destination, submitted, ticket, true);
-                    if (t === current()) { el.where.textContent = t.path; el.where.title = el.where.textContent; say('Saved ' + t.path + (t.modified ? '; newer edits are still unsaved.' : '.')); announce(); }
+                    if (t === current()) { el.where.textContent = t.path; el.where.title = el.where.textContent; say(savedMessage(t.path, t.modified)); announce(); }
                     commandsChanged();
                     keep();
                     return { output: summary(t, tabs.indexOf(t)) };
@@ -2983,10 +2999,10 @@
                 if (input.format === 'png') {
                     var scale = Math.max(1, Math.min(3, Math.floor(Number(input.scale) || 2)));
                     var blob = await pngOf(drawing, scale), bytes = new Uint8Array(await blob.arrayBuffer());
-                    if (!drawing.unchanged()) { throw new Error('The diagram changed before its picture could be exported. Try again.'); }
+                    if (!drawing.unchanged()) { throw new Error(T('diagrams.error.changedBeforePictureExport')); }
                     return { output: { name: drawing.name + '.png', width: size ? size.w * scale : 0, height: size ? size.h * scale : 0 }, artifacts: [{ key: 'png', name: drawing.name + '.png', mime: 'image/png', data: bytes }] };
                 }
-                if (!drawing.unchanged()) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
+                if (!drawing.unchanged()) { throw new Error(T('diagrams.error.changedBeforeDrawingExport')); }
                 return { output: { name: drawing.name + '.svg', width: size ? size.w : 0, height: size ? size.h : 0 }, artifacts: [{ key: 'svg', name: drawing.name + '.svg', mime: 'image/svg+xml', data: drawing.svg }] };
             }
         };
@@ -2997,7 +3013,7 @@
             accept: async function (request) { receivingDocument = true; try { return await liveActions[request.operation + '@1'](request.input); } finally { receivingDocument = false; } },
             flush: function () { return !!snap && snap.flush(); }
         });
-        var commonToolbar = H.commandToolbar ? H.commandToolbar.attach(root, { app: 'diagrams', label: 'Diagrams', table: commandTable,
+        var commonToolbar = H.commandToolbar ? H.commandToolbar.attach(root, { app: 'diagrams', get label() { return T('diagrams.title'); }, table: commandTable,
             defaults: ['save', '-', 'undo', 'redo', '-', 'drawing-tool', 'shape-add', 'connect', 'cv-new', 'cv-connect', '-', 'fit', 'cv-pan', 'cv-zoom-in', 'cv-zoom-out', 'view-mode'] }) : null;
 
         return {
