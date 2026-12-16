@@ -11,6 +11,8 @@
    ctx: { deck, buildShow, sizeOf, loadScript, here, stamp, pageCSS } */
 (function () {
     'use strict';
+    /* The words a person reads come from the applet's catalog; slides.js hands its translator to the context (ctx.t). */
+    var T = function (key) { return key; };
     if (window.yavcSlidesPdf) { return; }
 
     var cssReady = null;
@@ -72,7 +74,7 @@
         root.querySelectorAll('iframe').forEach(function (f) {
             var ph = document.createElement('div');
             ph.setAttribute('style', 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font:600 28px sans-serif');
-            ph.textContent = f.getAttribute('title') || 'Video';
+            ph.textContent = f.getAttribute('title') || T('slides.export.video');
             f.replaceWith(ph);
         });
         root.querySelectorAll('script, link, template, [data-applet] canvas').forEach(function (e) { if (e.tagName !== 'CANVAS') { e.remove(); } });
@@ -92,9 +94,9 @@
                 var g = canvas.getContext('2d');
                 g.scale(scale, scale);
                 g.drawImage(img, 0, 0);
-                canvas.toBlob(function (blob) { blob ? blob.arrayBuffer().then(resolve) : reject(new Error('the slide could not be drawn')); }, 'image/png');
+                canvas.toBlob(function (blob) { blob ? blob.arrayBuffer().then(resolve) : reject(new Error(T('slides.error.pdfDraw'))); }, 'image/png');
             };
-            img.onerror = function () { reject(new Error('the slide could not be drawn as a picture')); };
+            img.onerror = function () { reject(new Error(T('slides.error.pdfPicture'))); };
             img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
         });
     }
@@ -148,6 +150,7 @@
     }
 
     async function build(ctx, progress) {
+        if (ctx.t) { T = ctx.t; }
         await ctx.loadScript(ctx.here + 'vendor/pdf-lib-1.17.1/pdf-lib.min.js' + ctx.stamp);
         var wh = ctx.sizeOf(), w = wh[0] * 0.75, h = wh[1] * 0.75;
         var pngs = await pictures(ctx, progress);

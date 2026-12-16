@@ -28,20 +28,26 @@
         if (window.yavcMdEditor) { return Promise.resolve(window.yavcMdEditor); }
         return loadScript(window.yavcUtil.versioned(KIT + 'kit.js')).then(function () { return window.yavcMdEditor; });
     }
-    var LAYOUTS = [['content', 'Content'], ['title', 'Title'], ['section', 'Section'], ['two-column', 'Two Columns'], ['image', 'Picture'], ['quote', 'Quote'], ['blank', 'Blank']];
-    var THEMES = [['plain', 'Plain, the Site\'s Own'], ['paper', 'Paper'], ['midnight', 'Midnight']];
-    var SIZES = [['16:9', 'Widescreen, 16:9'], ['4:3', 'Standard, 4:3']];
-    var TRANSITIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide']];
+    /* The words the person reads come from the applet's catalog (locales/), through T(key, vars). The tables below are
+       functions so that a change of language is seen the next time one is drawn. */
+    var I18N = null;
+    function T(key, vars) { return I18N ? I18N.t(key, vars) : key; }
+    function layouts() { return [['content', T('deck.layout.content')], ['title', T('deck.layout.title')], ['section', T('deck.layout.section')], ['two-column', T('deck.layout.twoColumn')], ['image', T('deck.layout.image')], ['quote', T('deck.layout.quote')], ['blank', T('deck.layout.blank')]]; }
+    function themes() { return [['plain', T('deck.theme.plain')], ['paper', T('deck.theme.paper')], ['midnight', T('deck.theme.midnight')]]; }
+    function sizes() { return [['16:9', T('deck.size.wide')], ['4:3', T('deck.size.standard')]]; }
+    function transitions() { return [['none', T('deck.transition.none')], ['fade', T('deck.transition.fade')], ['slide', T('deck.transition.slide')]]; }
     var FRONT = { title: '', author: '', theme: 'plain', size: '16:9', transition: 'fade' };
     /* The front matter's names the Deck menu sets, kept out of Properties. */
     var DECK_KEYS = ['theme', 'size', 'transition', 'ink', 'heading', 'muted', 'accent', 'background', 'stylesheet'];
     var SETTINGS = { view: 'visual', filmstrip: true, dock: 'left', float: null, presenterOnPresent: false };
     /* Where the canvas sits beside the Markdown: a side, or floating over it. */
-    var DOCKS = [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom'], ['float', 'Floating']];
-    var NEW_DECK = '---\ntitle: A new deck\nauthor: \ntheme: plain\nsize: 16:9\ntransition: fade\n---\n\n{{slide:layout=title}}\n# A new deck\n## What it is about\n\n---\n\n{{slide}}\n## The first point\n\n- One thing\n- Another\n- A third\n\n{{notes}}\nWhat to say here.\n{{/notes}}\n';
-    var NEW_SLIDE = { content: '{{slide}}\n## A heading\n\nText.\n', title: '{{slide:layout=title}}\n# A title\n## A subtitle\n', section: '{{slide:layout=section}}\n## A section\n',
-        'two-column': '{{slide:layout=two-column}}\n## Side by side\n\n{{columns}}\nLeft.\n\n{{column}}\n\nRight.\n{{/columns}}\n', image: '{{slide:layout=image}}\n## A picture\n\nChoose Insert, Picture to add an image.\n',
-        quote: '{{slide:layout=quote}}\n> Something said.\n>\n> Who said it\n', blank: '{{slide:layout=blank}}\n' };
+    function docks() { return [['left', T('deck.dock.left')], ['right', T('deck.dock.right')], ['top', T('deck.dock.top')], ['bottom', T('deck.dock.bottom')], ['float', T('deck.dock.float')]]; }
+    function newDeckText() { return '---\ntitle: ' + T('new.deck.title') + '\nauthor: \ntheme: plain\nsize: 16:9\ntransition: fade\n---\n\n{{slide:layout=title}}\n# ' + T('new.deck.title') + '\n## ' + T('new.deck.subtitle') + '\n\n---\n\n{{slide}}\n## ' + T('new.deck.firstPoint') + '\n\n- ' + T('new.deck.one') + '\n- ' + T('new.deck.another') + '\n- ' + T('new.deck.third') + '\n\n{{notes}}\n' + T('new.deck.notes') + '\n{{/notes}}\n'; }
+    function newSlides() {
+        return { content: '{{slide}}\n## ' + T('new.slide.heading') + '\n\n' + T('new.slide.text') + '\n', title: '{{slide:layout=title}}\n# ' + T('new.slide.title') + '\n## ' + T('new.slide.subtitle') + '\n', section: '{{slide:layout=section}}\n## ' + T('new.slide.section') + '\n',
+            'two-column': '{{slide:layout=two-column}}\n## ' + T('new.slide.sideBySide') + '\n\n{{columns}}\n' + T('new.slide.left') + '\n\n{{column}}\n\n' + T('new.slide.right') + '\n{{/columns}}\n', image: '{{slide:layout=image}}\n## ' + T('new.slide.picture') + '\n\n' + T('new.slide.pictureHelp') + '\n',
+            quote: '{{slide:layout=quote}}\n> ' + T('new.slide.quote') + '\n>\n> ' + T('new.slide.quoteBy') + '\n', blank: '{{slide:layout=blank}}\n' };
+    }
     var count = 0;
 
     var esc = window.yavcUtil.esc, loadScript = window.yavcUtil.loadScript;
@@ -168,7 +174,7 @@
     }
     function titleOf(slide, i) {
         var m = /^\s*#{1,6}\s+(.+)$/m.exec(slide.text);
-        return m ? m[1].replace(/[*_`]/g, '') : 'Slide ' + (i + 1);
+        return m ? m[1].replace(/[*_`]/g, '') : I18N ? T('slides.slideN', { n: i + 1 }) : 'Slide ' + (i + 1); /* English for an agent's parse@1 before any window has loaded the catalog. */
     }
 
     function notesOf(text) {
@@ -182,29 +188,35 @@
         return v;
     }
     /* The deck functions, for the actions module (actions.js). */
-    window.yavcSlides = { parseDeck: parseDeck, serializeDeck: serializeDeck, settingsOf: settingsOf, setSetting: setSetting, titleOf: titleOf, notesOf: notesOf, slideView: slideView };
+    window.yavcSlides = { t: T, setI18n: function (i) { I18N = i; }, parseDeck: parseDeck, serializeDeck: serializeDeck, settingsOf: settingsOf, setSetting: setSetting, titleOf: titleOf, notesOf: notesOf, slideView: slideView };
 
     /* === The applet ================================================== */
 
     function init(root, opts) {
         var documentWindows = (window.pudlHost || {}).documentWindows, documentReady = false, receivingDocument = false, unbindDocuments = null;
         async function routeDocument(operation, input,guard) {
-            if(guard&&!guard())throw new DOMException('Import cancelled.','AbortError');
+            if(guard&&!guard())throw new DOMException(T('slides.error.importCancelled'),'AbortError');
             if (!documentWindows || documentWindows.mode(root) !== 'single' || !documentReady || receivingDocument || restoring) return null;
             if (/^(open|open-file)$/.test(operation)) {
                 if (resources) await resources.read(input.path);
-                else if (!H.fs || await H.fs.readText(input.path) == null) throw new Error('The file could not be found.');
+                else if (!H.fs || await H.fs.readText(input.path) == null) throw new Error(T('slides.error.fileNotFound'));
             }
             if (pageActive()) await page.sync();
-            if(guard&&!guard())throw new DOMException('Import cancelled.','AbortError');
+            if(guard&&!guard())throw new DOMException(T('slides.error.importCancelled'),'AbortError');
             stash();
             if (!tab() || untouched(tab())) return null;
             return {result: await documentWindows.open(root, 'slides', {operation: operation, input: input})};
         }
         opts = opts || {};
         var n = ++count, H = window.pudlHost || {};
+        /* The catalog (locales/, shared translator apps/content-kit/i18n.js). Until it has arrived T gives the key, and the boot waits for it. */
+        var i18nStop = null;
+        var i18nReady = loadScript(window.yavcUtil.versioned(new URL('../content-kit/i18n.js', SELF_SRC).href)).then(function () {
+            I18N = window.yavcI18n.create({ app: 'slides', dir: HERE + 'locales/' });
+            return I18N.ready;
+        }).then(function () { if (!destroyed) { i18nStop = I18N.subscribe(function () { if (!destroyed) { relabel(); } }); } }).catch(function () { });
         var styledSections = new Set(), styleLifetime = new AbortController();
-        var deck = parseDeck(NEW_DECK), path = null, modified = false, at = 0, destroyed = false, startupFailed = false;
+        var deck = parseDeck(newDeckText()), path = null, modified = false, at = 0, destroyed = false, startupFailed = false;
         /* The open decks, one tab each; deck, path, modified and at are the
            front tab's, copied back into it by stash() before a switch. */
         var tabs = [], active = -1;
@@ -255,7 +267,7 @@
         }
         function dirtyTab(t) { return !!(t && (t.modified || (t === tab() && pageActive() && page.pending()))); }
         function readOnly() { var t = tab(); return !!presenterRole || !!(resources && t && t.resource && !resources.canWrite(t.resource)); }
-        function requireEditable() { if(presenting)throw new Error('Leave the show before editing this deck.');if(applyingHistory)throw new Error('Undo or Redo is still completing.');if (readOnly()) throw new Error('This deck is read-only. Use Save As to create an editable copy.'); }
+        function requireEditable() { if(presenting)throw new Error(T('slides.error.leaveShow'));if(applyingHistory)throw new Error(T('slides.error.historyBusy'));if (readOnly()) throw new Error(T('slides.error.readOnly')); }
         function canSave() { var t = tab(); return !readOnly() && !(resources && t && t.path && !t.resource); }
         function refreshAccess() {
             root.setAttribute('data-read-only', String(readOnly()));
@@ -279,14 +291,14 @@
         root.tabIndex = -1;
         root.innerHTML =
             '<div class="deck-toolbar-slot" data-toolbar-slot></div>' +
-            '<div class="tablist doc-tabs deck-tabs" role="tablist" aria-label="Open Decks" data-role="tabs" hidden></div>' +
+            '<div class="tablist doc-tabs deck-tabs" role="tablist" aria-label="' + esc(T('slides.aria.openDecks')) + '" data-role="tabs" hidden></div>' +
             '<div class="deck-find" data-role="find-place" hidden></div>' +
             '<div class="deck-main" data-role="main">' +
-              '<div class="deck-film" data-role="film" role="listbox" aria-label="Slides"></div>' +
+              '<div class="deck-film" data-role="film" role="listbox" aria-label="' + esc(T('slides.aria.slides')) + '"></div>' +
               '<div class="deck-work split" data-role="work" data-split-pane="first">' +
-                '<div class="deck-stagebox split-pane" data-role="stagebox"><div class="deck-float-bar" data-role="float-bar" hidden><span>Slide</span></div><div class="deck-stage" data-role="stage"><div class="deck-canvas" data-role="canvas"><section class="deck-slide" data-role="slide"><div class="deck-body doc-page" data-role="body" data-ed-page></div></section></div></div>' +
+                '<div class="deck-stagebox split-pane" data-role="stagebox"><div class="deck-float-bar" data-role="float-bar" hidden><span>' + esc(T('slides.floatBar')) + '</span></div><div class="deck-stage" data-role="stage"><div class="deck-canvas" data-role="canvas"><section class="deck-slide" data-role="slide"><div class="deck-body doc-page" data-role="body" data-ed-page></div></section></div></div>' +
                   '<div class="deck-notes-view" data-role="notes-view" hidden></div></div>' +
-                '<div class="split-handle deck-split" data-role="split" aria-label="Resize the Text" data-split-min="240" data-split-max="60%"></div>' +
+                '<div class="split-handle deck-split" data-role="split" aria-label="' + esc(T('slides.aria.resizeText')) + '" data-split-min="240" data-split-max="60%"></div>' +
                 '<div class="deck-text split-pane code-surface" data-role="text"></div>' +
               '</div>' +
             '</div>' +
@@ -315,6 +327,19 @@
             el.message.textContent = msg || '';
         }
         root.addEventListener('yavc:notice-closed', function () { fit(); });
+        /* The words that sit in the page's own markup, set again when the catalog arrives or the language changes; the menus, toolbars and
+           command labels are asked for again through commandsChanged. */
+        function relabel() {
+            el.tabsEl.setAttribute('aria-label', T('slides.aria.openDecks'));
+            el.film.setAttribute('aria-label', T('slides.aria.slides'));
+            el.floatBar.firstElementChild.textContent = T('slides.floatBar');
+            el.split.setAttribute('aria-label', T('slides.aria.resizeText'));
+            if (cm) { cm.contentDOM.setAttribute('aria-label', T('slides.aria.markdown')); }
+            el.film.querySelectorAll('[data-slide]').forEach(function (b) { var i = +b.getAttribute('data-slide'); if (deck.slides[i]) { b.setAttribute('aria-label', (i + 1) + '. ' + titleOf(deck.slides[i], i)); } });
+            updateLocation(); drawNotes();
+            commandsChanged();
+            if (window.pudlMenubar) { window.pudlMenubar.refresh(); }
+        }
         var reportCommands=window.yavcUtil.commandChanges(commandTable,function(){if(opts.commandsChanged)opts.commandsChanged();},function(){return !destroyed;});
         function commandsChanged() { reportCommands(); tabRow(); }
         function stateString() {
@@ -368,7 +393,7 @@
             try { p = exporting ? currentMacroEngine().exportPreview(text) : currentMacroEngine().preview(text); } catch (err) { if (exporting) { throw err; } target.innerHTML = '<p class="deck-problem">' + esc(err.message) + '</p>'; return; }
             if (exporting) {
                 var checked = window.yavcHTML.fragment(p.blocks.map(function (block) { return block.html; }).join(''));
-                if (checked.querySelector('.sc-problem')) { throw new Error('Fix the invalid shortcode before exporting or presenting.'); }
+                if (checked.querySelector('.sc-problem')) { throw new Error(T('slides.error.shortcodeInvalid')); }
             }
             window.yavcMdEditor.drawBlocks(target, p.blocks, quiet ? { pictures: picturesHost(), diagrams: false, applets: false } : { pictures: picturesHost() });
         }
@@ -402,10 +427,10 @@
             return {
                 resources:H.contentWorkspace&&H.contentWorkspace.resources,resource:resource,
                 current:function(){return !destroyed&&deck===owner&&path===resource;},
-                site: function () { return H.fs && H.fs.site ? H.fs.site() : Promise.reject(new Error('there is no file service here')); },
+                site: function () { return H.fs && H.fs.site ? H.fs.site() : Promise.reject(new Error(T('slides.error.noFileService'))); },
                 root: root, say: say,
                 macroContext: currentMacroEngine,
-                read: function (path, options) {if(!H.fs || !H.fs.readText)throw new Error('This application has not given documents a way to read other files (fs.readText).');return H.fs.readText(path, Object.assign({}, options, { document: resource || null }));},
+                read: function (path, options) {if(!H.fs || !H.fs.readText)throw new Error(T('slides.error.noReadText'));return H.fs.readText(path, Object.assign({}, options, { document: resource || null }));},
                 watch: H.fs && H.fs.onChange ? function(fn){return H.fs.onChange(fn);} : null,
                 signal: styleLifetime.signal, identity: function () { return deck; }, text: fullText,
                 flush: function () { return !pageActive() || page.flush(); },
@@ -425,14 +450,14 @@
                 setText: function (text) { fromPage = true; try { takeText(text, 'page'); } finally { fromPage = false; } },
                 docOf: function (text) { return deckEngine().then(function (m) { return m.doc(text); }); },
                 /* The / menu on the canvas offers the Insert menu's items. */
-                inserts: function () { return window.yavcMdEditor ? window.yavcMdEditor.inserts(DECK_INSERTS.concat(customInserts()), picturesHost) : []; },
+                inserts: function () { return window.yavcMdEditor ? window.yavcMdEditor.inserts(deckInserts().concat(customInserts()), picturesHost) : []; },
                 /* A picture pressed on the canvas opens the picture dialog. */
                 editBlock: function (src) { return window.yavcMdEditor ? window.yavcMdEditor.editBlock(src, picturesHost()) : undefined; },
                 markdownOf: function (doc) { return engine().then(function (m) { return m.markdown(doc); }); },
                 /* The same conversion without waiting, as Docs gives its page (workspace.js), for the page's flush. Without it a flush with edits not yet
                    copied to the text failed, so a form the kit opens, which flushes first, refused to open after typing on the canvas. The page view is
                    made only after the engine has loaded (pageView), so ENGINE is there. */
-                markdownNow: function (doc) { if (!ENGINE) { throw new Error('The Markdown engine has not loaded.'); } return ENGINE.markdown(doc); },
+                markdownNow: function (doc) { if (!ENGINE) { throw new Error(T('slides.error.engineNotLoaded')); } return ENGINE.markdown(doc); },
                 sourceOf: function (src) { return deckEngine().then(function (m) { return m.source(src); }); },
                 wrapOf: function (line) { return deckEngine().then(function (m) { return m.container(line); }); },
                 inlineOf: function (src) { return deckEngine().then(function (m) { return m.inline(src); }); },
@@ -475,9 +500,9 @@
             updateLocation();
         }
         function updateLocation() {
-            el.where.textContent = (path || 'Not saved yet') + (readOnly() ? ' (read-only)' : '');
+            el.where.textContent = (path || T('slides.status.notSaved')) + (readOnly() ? ' ' + T('slides.status.readOnly') : '');
             el.where.title = el.where.textContent;
-            q('[data-role="position"]').textContent = 'Slide ' + (at + 1) + ' of ' + deck.slides.length + (remoteShow ? ' \u00b7 The show is running in a window of its own' : '');
+            q('[data-role="position"]').textContent = T('slides.status.position', { n: at + 1, count: deck.slides.length }) + (remoteShow ? ' \u00b7 ' + T('slides.status.remoteShow') : '');
         }
         function drawNotes() {
             var tmp = document.createElement('div');
@@ -485,7 +510,7 @@
             var notes = notesNodes(tmp), has = !!notes.childNodes.length;
             el.notesView.hidden = !has;
             if (has) {
-                var label = document.createElement('p'); label.className = 'deck-notes-label'; label.textContent = 'Speaker Notes';
+                var label = document.createElement('p'); label.className = 'deck-notes-label'; label.textContent = T('slides.notes.label');
                 el.notesView.replaceChildren(label, notes);
             } else { el.notesView.replaceChildren(); }
         }
@@ -515,7 +540,7 @@
                 var ext = [CM.history(), CM.drawSelection(), CM.highlightActiveLine(), CM.keymap.of([{ key: 'Mod-f', run: function () { openFind(); return true; } }].concat(CM.defaultKeymap, CM.historyKeymap, [CM.indentWithTab])),
                     accessComp.of([CM.EditorState.readOnly.of(readOnly()), CM.EditorView.editable.of(!readOnly())]),
                     CM.EditorState.transactionFilter.of(function (tr) { return tr.docChanged && readOnly() ? [] : tr; }),
-                    CM.EditorView.lineWrapping, CM.EditorView.contentAttributes.of({ 'aria-label': 'The Slide\'s Markdown' }),
+                    CM.EditorView.lineWrapping, CM.EditorView.contentAttributes.of({ 'aria-label': T('slides.aria.markdown') }),
                     CM.EditorView.updateListener.of(function (u) { if (u.docChanged && !fromPage) { var typing=u.transactions.every(function(tr){return tr.isUserEvent('input.type') || tr.isUserEvent('delete.backward') || tr.isUserEvent('delete.forward');});takeText(u.state.doc.toString(), 'text',typing?'text:'+at:'command'); } if (u.docChanged || u.selectionSet) commandsChanged(); })];
                 if (CM.markdown) { try { ext.push(window.yavcMdEditor.markdownListKeys(CM), CM.markdown()); } catch (err) { } }
                 ext.push(window.yavcMacroTools.completions(CM, currentMacroEngine));
@@ -535,7 +560,7 @@
            or floating over the Markdown where the person put it. In
            Visual and Text the one pane shown fills the work area. */
         function applyDock() {
-            var dock = DOCKS.some(function (d) { return d[0] === settings.dock; }) ? settings.dock : 'left';
+            var dock = docks().some(function (d) { return d[0] === settings.dock; }) ? settings.dock : 'left';
             settings.dock = dock;
             root.setAttribute('data-dock', dock);
             var floating = dock === 'float' && mode === 'split', first = dock === 'left' || dock === 'top';
@@ -611,7 +636,7 @@
                     if (!page) { page = window.yavcPageView.attach(pageHost()); window.yavcMdEditor._page = page; }
                     applySlideSettings(el.slide, current());
                     if (readOnly()) { await page.enable(false); drawSlide(); } else await page.enable(true);
-                } catch (err) { say('The slide could not be edited on its canvas: ' + err.message, true); if (page) { page.enable(false); } drawSlide(); }
+                } catch (err) { say(T('slides.error.canvasEdit', { reason: err.message }), true); if (page) { page.enable(false); } drawSlide(); }
             } else if (page) { await page.enable(false); }
             fit();
             commandsChanged();
@@ -699,7 +724,7 @@
         async function addSlide(layout) {
             requireEditable();
             if (!(await prepareStructure())) return;
-            var text = NEW_SLIDE[layout] || NEW_SLIDE.content;
+            var ns = newSlides(), text = ns[layout] || ns.content;
             deck.slides.splice(at + 1, 0, { text: text });
             modified = true;
             drawFilm();
@@ -712,11 +737,11 @@
             requireEditable();
             var owner={deck:deck,slide:current()};
             if (!(await settleForDialog(true))) return; deckHistory();
-            if (deck.slides.length <= 1) { say('A deck keeps at least one slide.'); return; }
+            if (deck.slides.length <= 1) { say(T('slides.notice.lastSlide')); return; }
             /* The confirmation retains the existing destructive-command policy. */
             if (asked !== false) {
                 var guard=dialogGuard(true);
-                try {if(!(await window.yavcDialog.confirm('Delete slide ' + (at + 1) + '?','"'+titleOf(current(),at)+'" and its notes go from the deck.',{okLabel:'Delete',danger:true,signal:guard.signal})) || !guard.current())return;}
+                try {if(!(await window.yavcDialog.confirm(T('slides.delete.title', { n: at + 1 }),T('slides.delete.body', { title: titleOf(current(),at) }),{okLabel:T('common.delete'),danger:true,signal:guard.signal})) || !guard.current())return;}
                 finally {guard.release();}
             }
             if(!(await prepareStructure(owner)))return;
@@ -761,7 +786,7 @@
         function setFront(key, value) {
             requireEditable();
             deckHistory();
-            if (deck.frontProblem) { say('The front matter cannot be changed here: ' + deck.frontProblem, true); return; }
+            if (deck.frontProblem) { say(T('slides.error.frontMatter', { reason: deck.frontProblem }), true); return; }
             if (value == null || value === '') { delete deck.front[key]; } else { deck.front[key] = value; }
             /* Written at once, so a change the engine refuses is known now. */
             serializeDeck(deck);
@@ -801,7 +826,7 @@
             if (!await settleForDialog(slideOnly)) return null;
             var guard = dialogGuard(slideOnly);
             if (typeof value === 'function') value = value();
-            return window.yavcDialog.askText(title, label, value, Object.assign({},fieldOptions,{ signal: guard.signal, current:guard.current, okLabel:'Apply', validate: function () { return guard.current() ? null : 'The deck changed. Close and reopen this form.'; } }))
+            return window.yavcDialog.askText(title, label, value, Object.assign({},fieldOptions,{ signal: guard.signal, current:guard.current, okLabel:T('common.apply'), validate: function () { return guard.current() ? null : T('slides.error.deckChangedForm'); } }))
                 .then(function (answer) { return guard.current() ? answer : null; }).finally(guard.release);
         }
         function askChoice(title, body, buttons) { return window.yavcDialog.askChoice(title, body, buttons); }
@@ -813,10 +838,10 @@
                 if(!window.pudlListbox)await loadScript((H.pudl || '/pudl/')+'pudl-listbox.js');
                 if(!guard.current())return;
                 var names=deckClasses(),initial=settingsOf(current())['class'] || '',id='deck-classes-'+crypto.randomUUID();
-                var result=await window.yavcDialog.open({title:'Slide Style',signal:guard.signal,
-                    body:(names.length?'<div class="form-group"><label class="form-label" for="'+id+'-list">Available Styles</label><select class="form-select" id="'+id+'-list" multiple size="7" data-listbox>'+names.map(function (name) {return '<option value="'+esc(name)+'"'+(initial.split(/\s+/).includes(name)?' selected':'')+'>'+esc(name)+'</option>';}).join('')+'</select><p class="form-help">From the deck stylesheet and this slide’s style blocks.</p></div>':'<p class="form-help">No classes are defined in the loaded stylesheets. Add them through Deck, Edit Style Blocks or Stylesheet File, or enter a custom class below.</p>')+
-                        '<div class="form-group"><label class="form-label" for="'+id+'-value">Selected Classes</label><input class="form-input" id="'+id+'-value" data-class-value aria-describedby="'+id+'-help '+id+'-error" value="'+esc(initial)+'" autocomplete="off" spellcheck="false"><p class="form-help" id="'+id+'-help">Separate class names with spaces. Clear this field to use the default slide style.</p></div><p class="form-error" id="'+id+'-error" data-class-error role="alert" hidden></p>',
-                    buttons:[{id:'cancel',label:'Cancel'},{id:'apply',label:'Apply',primary:true}],
+                var result=await window.yavcDialog.open({title:T('slides.style.title'),signal:guard.signal,
+                    body:(names.length?'<div class="form-group"><label class="form-label" for="'+id+'-list">'+esc(T('slides.style.available'))+'</label><select class="form-select" id="'+id+'-list" multiple size="7" data-listbox>'+names.map(function (name) {return '<option value="'+esc(name)+'"'+(initial.split(/\s+/).includes(name)?' selected':'')+'>'+esc(name)+'</option>';}).join('')+'</select><p class="form-help">'+esc(T('slides.style.availableHelp'))+'</p></div>':'<p class="form-help">'+esc(T('slides.style.noClasses'))+'</p>')+
+                        '<div class="form-group"><label class="form-label" for="'+id+'-value">'+esc(T('slides.style.selected'))+'</label><input class="form-input" id="'+id+'-value" data-class-value aria-describedby="'+id+'-help '+id+'-error" value="'+esc(initial)+'" autocomplete="off" spellcheck="false"><p class="form-help" id="'+id+'-help">'+esc(T('slides.style.selectedHelp'))+'</p></div><p class="form-error" id="'+id+'-error" data-class-error role="alert" hidden></p>',
+                    buttons:[{id:'cancel',label:T('common.cancel')},{id:'apply',label:T('common.apply'),primary:true}],
                     onOpen:function (api) {
                         var input=api.body.querySelector('#'+CSS.escape(id+'-value')),list=api.body.querySelector('select');
                         if(list){window.pudlListbox.enhance(api.body);list.addEventListener('change',function () {var custom=input.value.split(/\s+/).filter(function (name) {return name && !names.includes(name);});input.value=Array.from(new Set(Array.from(list.selectedOptions).map(function (option) {return option.value;}).concat(custom))).join(' ');});input.addEventListener('input',function () {var chosen=input.value.split(/\s+/);Array.from(list.options).forEach(function (option) {option.selected=chosen.includes(option.value);});window.pudlListbox.refresh(list);});}
@@ -824,7 +849,7 @@
                     },check:function (value,body) {
                         if(value!=='apply')return;
                         var error=body.querySelector('[data-class-error]'),input=body.querySelector('[data-class-value]');
-                        var message=!guard.current()?'The deck or slide changed. Close and reopen this form.':input.value.trim().split(/\s+/).some(function (name) {return name && !/^[A-Za-z0-9_-]+$/.test(name);})?'Class names can contain letters, numbers, hyphens and underscores.':null;
+                        var message=!guard.current()?T('slides.error.slideChangedForm'):input.value.trim().split(/\s+/).some(function (name) {return name && !/^[A-Za-z0-9_-]+$/.test(name);})?T('slides.style.badName'):null;
                         if(message){error.textContent=message;error.hidden=false;input.setAttribute('aria-invalid','true');input.focus();return true;}
                     }});
                 if(result.value==='apply' && guard.current()){var value=result.body.querySelector('[data-class-value]').value;if(value!==initial)await updateSlideSettings({class:Array.from(new Set(value.trim().split(/\s+/).filter(Boolean))).join(' ')});}
@@ -833,22 +858,22 @@
         async function deckColours() {
             if (!await settleForDialog(false)) return;
             var f = deck.front, guard = dialogGuard(false);
-            return window.yavcMdEditor.askColours('Deck Colors', [
-                { key: 'ink', label: 'Text', value: f.ink, fallback: '#1a1a1a', help: 'Paragraphs, lists and tables; headings too unless they have a color of their own. Empty is the theme\'s own.' },
-                { key: 'heading', label: 'Headings', value: f.heading, fallback: '#1a1a1a', help: 'Every heading, including a title slide\'s title.' },
-                { key: 'muted', label: 'Secondary Text', value: f.muted, fallback: '#5c6470', help: 'A title slide\'s subtitle, captions and the speaker notes.' },
-                { key: 'accent', label: 'Accent', value: f.accent, fallback: '#1f5fbf', help: 'The rule under a heading, links, and words colored "accent".' },
-                { key: 'background', label: 'Background', value: f.background, fallback: '#ffffff', help: 'Every slide, unless the slide sets its own.' }
+            return window.yavcMdEditor.askColours(T('slides.colors.deckTitle'), [
+                { key: 'ink', label: T('slides.colors.text'), value: f.ink, fallback: '#1a1a1a', help: T('slides.colors.deckTextHelp') },
+                { key: 'heading', label: T('slides.colors.headings'), value: f.heading, fallback: '#1a1a1a', help: T('slides.colors.deckHeadingHelp') },
+                { key: 'muted', label: T('slides.colors.secondary'), value: f.muted, fallback: '#5c6470', help: T('slides.colors.deckSecondaryHelp') },
+                { key: 'accent', label: T('slides.colors.accent'), value: f.accent, fallback: '#1f5fbf', help: T('slides.colors.deckAccentHelp') },
+                { key: 'background', label: T('slides.colors.background'), value: f.background, fallback: '#ffffff', help: T('slides.colors.deckBackgroundHelp') }
             ], guard).then(function (v) { if (!v || !guard.current()) return; return updateDeckSettings(v); }).finally(guard.release);
         }
         async function slideColours() {
             if (!await settleForDialog(true)) return;
             var st = settingsOf(current()), guard = dialogGuard(true);
-            return window.yavcMdEditor.askColours('Slide Colors', [
-                { key: 'color', label: 'Text', value: st.color, fallback: '#1a1a1a', placeholder: 'The deck\'s own', help: 'Paragraphs, lists and tables on this slide.' },
-                { key: 'heading', label: 'Headings', value: st.heading, fallback: '#1a1a1a', placeholder: 'The deck\'s own', help: 'This slide\'s headings.' },
-                { key: 'accent', label: 'Accent', value: st.accent, fallback: '#1f5fbf', placeholder: 'The deck\'s own', help: 'The rule under the heading, links, and words colored "accent".' },
-                { key: 'background', label: 'Background', value: st.background, fallback: '#ffffff', placeholder: 'The deck\'s own', help: 'This slide alone.' }
+            return window.yavcMdEditor.askColours(T('slides.colors.slideTitle'), [
+                { key: 'color', label: T('slides.colors.text'), value: st.color, fallback: '#1a1a1a', placeholder: T('slides.colors.deckOwn'), help: T('slides.colors.slideTextHelp') },
+                { key: 'heading', label: T('slides.colors.headings'), value: st.heading, fallback: '#1a1a1a', placeholder: T('slides.colors.deckOwn'), help: T('slides.colors.slideHeadingHelp') },
+                { key: 'accent', label: T('slides.colors.accent'), value: st.accent, fallback: '#1f5fbf', placeholder: T('slides.colors.deckOwn'), help: T('slides.colors.slideAccentHelp') },
+                { key: 'background', label: T('slides.colors.background'), value: st.background, fallback: '#ffffff', placeholder: T('slides.colors.deckOwn'), help: T('slides.colors.slideBackgroundHelp') }
             ], guard).then(function (v) { if (!v || !guard.current()) return; return updateSlideSettings(v); }).finally(guard.release);
         }
         /* Cancel is not a submit button, so Enter in the field is OK. */
@@ -883,7 +908,7 @@
             function unchanged() { return !destroyed && deck === captured && current() === slide && frontTextOf(deck) + slide.text === text; }
             if (!unchanged()) { return; }
             try { await M.manage({ engine: md, text: text, host: picturesHost(), current: unchanged, signal: styleLifetime.signal,
-                help: 'These definitions are stored on this slide and are available throughout the deck.',
+                help: T('slides.definitions.help'),
                 save: function (next) { var parsed = parseDeck(next); takeFront(deck, parsed.frontText); takeText(parsed.slides[0].text, 'definitions'); commandsChanged(); } }); }
             catch (err) { say(err.message, true); }
         }
@@ -948,7 +973,7 @@
                 commandsChanged();
                 var problems = deckStyle.state().problems; slideStyles.forEach(function (controller) { problems = problems.concat(controller.state().problems); });
                 problems = Array.from(new Set(problems)); styleNotice.hidden = !problems.length; styleNotice.querySelector('.notice-body').textContent = problems.join(' ');
-            } catch (err) { if (!destroyed && revision === styleRevision) { say('Styles could not be applied: ' + err.message, true); } }
+            } catch (err) { if (!destroyed && revision === styleRevision) { say(T('slides.error.styles', { reason: err.message }), true); } }
         }
         function deckClasses() { var classes = deckStyle ? deckStyle.state().classes : [], own = slideStyles.get(at); if (own) classes = classes.concat(own.state().classes); return Array.from(new Set(classes)).sort(); }
         var sheetWatch = H.fs && H.fs.onChange ? H.fs.onChange(function () { installStyle(true); }) : null;
@@ -959,7 +984,7 @@
             if (!unchanged()) { return; }
             try {
                 if (shared) { await window.yavcStyleTools.shared({ path: deck.front.stylesheet ? resolveReference(deck.front.stylesheet, 'stylesheet') : '', dir: null, current: unchanged, signal: styleLifetime.signal, read: H.fs.readText, write: H.fs.writeText }); }
-                else { await window.yavcStyleTools.document({ title: 'Slide Stylesheet', slide: true, text: text, engine: md, stylesheet: deck.front.stylesheet || '', current: unchanged, signal: styleLifetime.signal,
+                else { await window.yavcStyleTools.document({ title: T('slides.style.stylesheetTitle'), slide: true, text: text, engine: md, stylesheet: deck.front.stylesheet || '', current: unchanged, signal: styleLifetime.signal,
                     save: function (next, path) { takeText(next, 'styles'); if (path !== (deck.front.stylesheet || '')) { setFront('stylesheet', path); } } }); }
                 await installStyle(true);
             } catch (err) { say(err.message, true); }
@@ -967,13 +992,13 @@
 
         /* === Tabs: one for each open deck ================================ */
 
-        function tabTitle(t) { return t.path ? t.path.replace(/^.*\//, '') : (t.deck.front.title || 'A New Deck'); }
+        function tabTitle(t) { return t.path ? t.path.replace(/^.*\//, '') : (t.deck.front.title || T('slides.tab.newDeck')); }
         function stash() {
             var t = active >= 0 ? tabs[active] : null;
             if (t) { t.deck = deck; t.path = path; t.modified = modified; t.at = at; }
         }
         var tabRowApi = window.yavcDocTabs ? window.yavcDocTabs.attach(el.tabsEl, {
-            application: 'Slides',
+            application: T('slides.app'),
             tabs: function () { stash(); return tabs.map(function (t) { return { name: tabTitle(t), path: t.path, modified: dirtyTab(t) }; }); },
             active: function () { return active; },
             activate: function (i) { activateTab(i); },
@@ -1027,7 +1052,7 @@
             var front = active;
             tabs.splice(i, 1);
             if (i < front) { front--; } else if (i === front) { front = Math.min(i, tabs.length - 1); }
-            if (!tabs.length) { tabs.push({ deck: parseDeck(NEW_DECK), path: null, modified: false, at: 0 }); front = 0; }
+            if (!tabs.length) { tabs.push({ deck: parseDeck(newDeckText()), path: null, modified: false, at: 0 }); front = 0; }
             active = -1;
             await activateTab(front);
             keep();
@@ -1067,20 +1092,20 @@
                 stash();
                 tabs.push({ deck: parseDeck(snapshot.text), path: p, resource: snapshot, name: snapshot.name, modified: false, at: Math.max(0, (slide || 1) - 1) });
                 await activateTab(tabs.length - 1);
-                say('Opened ' + (snapshot.name || p) + (readOnly() ? ' (read-only).' : '.'));
+                say(T(readOnly() ? 'slides.notice.openedReadOnly' : 'slides.notice.opened', { name: snapshot.name || p }));
                 return true;
             }
-            if (!H.fs || !H.fs.readText) { say('There is no file service here.', true); return false; }
+            if (!H.fs || !H.fs.readText) { say(T('slides.error.noFileServiceSentence'), true); return false; }
             var text = await H.fs.readText(p);
-            if (text == null) { say('There is no file at ' + p + '.', true); return false; }
+            if (text == null) { say(T('slides.error.noFileAt', { path: p }), true); return false; }
             await openInTab(text, p, slide);
-            say('Opened ' + p + '.');
+            say(T('slides.notice.opened', { name: p }));
             return true;
         }
         async function open(input) {
             if(destroyed || startupFailed)return false;
             if(input && typeof input.resource==='string'){
-                if(input.view && !['visual','text','split'].includes(input.view))throw new Error('This view is unavailable in Slides.');
+                if(input.view && !['visual','text','split'].includes(input.view))throw new Error(T('slides.error.viewUnavailable'));
                 var existed=tabs.some(function (t) {return t.path===input.resource;}),before=mode;
                 var preferences=H.config && H.config.stored ? await H.config.stored('slides') : {};
                 if(destroyed)return false;var opened=await openPath(input.resource);if(!opened || destroyed)return false;
@@ -1088,13 +1113,13 @@
                 if(requested && ['visual','text','split'].includes(requested))await setMode(requested,!!input.view);return true;
             }
             if (!H.fs || !H.fs.open) { return; }
-            var res = await H.fs.open({ title: 'Open a Deck', host: root, start: '~', accept: ['.md'] }).catch(function (err) { say('The file could not be opened: ' + err.message, true); return null; });
+            var res = await H.fs.open({ title: T('slides.open.title'), host: root, start: '~', accept: ['.md'] }).catch(function (err) { say(T('slides.error.openFailed', { reason: err.message }), true); return null; });
             if (!res) { return; }
             if (res.path) { await openPath(res.path); return; }
             var routed = await routeDocument('load', {text: res.text}); if (routed) return;
             await openInTab(res.text, null);
             modified = true;
-            say('Opened ' + res.name + '.');
+            say(T('slides.notice.opened', { name: res.name }));
             announce();
         }
         async function save() {
@@ -1105,10 +1130,10 @@
             }
             if (!path) { return saveAs(); }
             var err = await H.fs.writeText(path, fullText());
-            if (err) { say('Could not save: ' + err, true); return; }
+            if (err) { say(T('slides.error.saveFailed', { reason: err }), true); return; }
             modified = false;
             if(tab())tab().savedText=fullText();
-            say('Saved ' + path + '.');
+            say(T('slides.notice.saved', { name: path }));
             commandsChanged();
         }
         async function saveAs() {
@@ -1119,28 +1144,28 @@
             if (!H.fs || !H.fs.save) { return; }
             var name = (deck.front.title || 'deck').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck';
             var blob = new Blob([fullText()], { type: 'text/markdown' });
-            var res = await H.fs.save({ title: 'Save the Deck As', name: name + '.slides.md', host: root, start: '~/Documents', blob: blob }).catch(function (e) { say(e.message, true); return null; });
+            var res = await H.fs.save({ title: T('slides.saveAs.title'), name: name + '.slides.md', host: root, start: '~/Documents', blob: blob }).catch(function (e) { say(e.message, true); return null; });
             if (!res) { return; }
-            if (res.path) { path = res.path; modified = false; if(tab())tab().savedText=fullText();say('Saved ' + path + '.'); announce(); }
+            if (res.path) { path = res.path; modified = false; if(tab())tab().savedText=fullText();say(T('slides.notice.saved', { name: path })); announce(); }
             /* "Download instead": the dialog leaves the download to the
                applet (pudl-applet-packages README, fs.save). */
-            else if (res.download) { window.yavcUtil.download(res.download, blob); say('Downloaded ' + res.download + '.'); }
+            else if (res.download) { window.yavcUtil.download(res.download, blob); say(T('slides.notice.downloaded', { name: res.download })); }
             commandsChanged();
         }
         async function saveResource(t, destination) {
-            if (!t) return Promise.reject(new Error('No deck is open.'));
+            if (!t) return Promise.reject(new Error(T('slides.error.noDeck')));
             if (tab() === t && pageActive()) {
                 await page.sync();
-                if (destroyed || tab() !== t) throw new Error('The deck changed before saving.');
+                if (destroyed || tab() !== t) throw new Error(T('slides.error.changedBeforeSave'));
             }
             stash();
             var submitted = serializeDeck(t.deck),format=sourceFormat(t);
             var pending = (t.saveQueue || Promise.resolve()).then(async function () {
-                if (destroyed || !tabs.includes(t)) throw new Error('The deck closed before its save could run.');
+                if (destroyed || !tabs.includes(t)) throw new Error(T('slides.error.closedBeforeSave'));
                 var accepted;
                 if (destination == null) accepted = await resources.saveAs(Object.assign({ name: t.name || tabTitle(t) + '.slides.md', sourceResource: t.path },format), submitted, { host: root, signal: styleLifetime.signal });
                 else if (destination === t.path && t.resource) accepted = await resources.write(t.resource, submitted);
-                else if (destination === t.path && !t.fresh) throw new Error('The recovered deck has no matching revision. Use Save As to preserve a copy.');
+                else if (destination === t.path && !t.fresh) throw new Error(T('slides.error.recoveredNoRevision'));
                 else accepted = await resources.create(destination, submitted,format);
                 if (!accepted || destroyed || !tabs.includes(t)) return false;
                 var syncError = null;
@@ -1156,7 +1181,7 @@
                     path = t.path; modified = t.modified; refreshAccess();
                     window.yavcMdEditor.refreshReferences(el.slide,picturesHost());
                     if (!syncError && readOnly() && page) { await page.enable(false); drawSlide(); }
-                    updateLocation(); announce(); say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + (t.name || path) + (modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
+                    updateLocation(); announce(); say(syncError ? T('slides.error.syncAfterSave', { reason: syncError.message }) : T(modified ? 'slides.notice.savedUnsaved' : 'slides.notice.saved', { name: t.name || path }), !!syncError);
                 }
                 tabRow(); keep(); return true;
             });
@@ -1164,14 +1189,14 @@
         }
         async function newDeck() {
             var routed = await routeDocument('new-deck', {}); if (routed) return;
-            if (tab() && untouched(tab())) { await load(NEW_DECK, null); commandsChanged(); return; }
+            if (tab() && untouched(tab())) { await load(newDeckText(), null); commandsChanged(); return; }
             stash();
-            tabs.push({ deck: parseDeck(NEW_DECK), path: null, modified: false, at: 0 });
+            tabs.push({ deck: parseDeck(newDeckText()), path: null, modified: false, at: 0 });
             await activateTab(tabs.length - 1);
-            say('This is a new deck. Save it to keep it.');
+            say(T('slides.notice.newDeck'));
         }
         function editWhole() {
-            if (!path) { say('Save the deck first, so the Editor can open it.'); return; }
+            if (!path) { say(T('slides.notice.saveFirst')); return; }
             if (window.pudlApplets && window.pudlApplets.request && window.pudlApplets.can && window.pudlApplets.can('open', 'file')) {
                 window.pudlApplets.request('open', { path: path, kind: 'file' }, root);
             }
@@ -1242,9 +1267,9 @@
                 onChange: function (i, step) { if (channel) { channel.postMessage({ type: 'at', slide: i, step: step }); } },
                 onLeave: leave
             });
-            var controls=document.createElement('div');controls.className='deck-show-controls';controls.setAttribute('role','group');controls.setAttribute('aria-label','Slideshow');
-            var full=document.createElement('button');full.type='button';full.className='btn btn-sm';full.textContent='Full Screen';full.hidden=document.fullscreenElement===root || !root.requestFullscreen || !document.fullscreenEnabled;full.addEventListener('click',function(){fullscreenShow().then(function(ok){full.hidden=ok;if(!ok)say('The browser did not enter full screen. The show can continue in this window.',true);});});controls.append(full);
-            var end=document.createElement('button');end.type='button';end.className='btn btn-sm';end.textContent='Leave Show';end.addEventListener('click',leave);controls.append(end);showStage.append(controls);
+            var controls=document.createElement('div');controls.className='deck-show-controls';controls.setAttribute('role','group');controls.setAttribute('aria-label',T('slides.aria.slideshow'));
+            var full=document.createElement('button');full.type='button';full.className='btn btn-sm';full.textContent=T('slides.show.fullScreen');full.hidden=document.fullscreenElement===root || !root.requestFullscreen || !document.fullscreenEnabled;full.addEventListener('click',function(){fullscreenShow().then(function(ok){full.hidden=ok;if(!ok)say(T('slides.error.noFullScreen'),true);});});controls.append(full);
+            var end=document.createElement('button');end.type='button';end.className='btn btn-sm';end.textContent=T('slides.show.leave');end.addEventListener('click',leave);controls.append(end);showStage.append(controls);
             showResize = function () { fitShow(showStage); };
             window.addEventListener('resize', showResize, {signal:styleLifetime.signal});
             fitShow(showStage);
@@ -1253,7 +1278,7 @@
             } catch(error) {
                 if(document.fullscreenElement===root && document.exitFullscreen)document.exitFullscreen().catch(function(){});
                 if(!presenting && showStage){showStage.remove();showStage=null;root.classList.remove('deck-showing');}
-                if(!destroyed)say('The slideshow could not start: '+error.message,true);
+                if(!destroyed)say(T('slides.error.showStart', { reason: error.message }),true);
                 return false;
             } finally {startingShow=false;}
         }
@@ -1296,7 +1321,7 @@
             Promise.resolve(pageActive() ? page.sync() : null).then(function () {
                 if (destroyed || remoteShow !== mine) { return; }
                 var text = fullText();
-                if (text.length > 2097152) { showPost({ type: 'unavailable' }); endRemoteShow(true); say('The deck is too large to send to the show\'s window, so the show has ended.', true); return; }
+                if (text.length > 2097152) { showPost({ type: 'unavailable' }); endRemoteShow(true); say(T('slides.error.showTooLarge'), true); return; }
                 if (!always && mine.sent === text) { return; }
                 mine.sent = text;
                 showPost({ type: 'state', text: text, resource: path || null, slide: at, step: mine.step || 0 });
@@ -1310,7 +1335,7 @@
             remoteShow = null; clearTimeout(showStateTimer);
             try { mine.port.onmessage = null; mine.port.onclose = null; mine.port.close(); } catch (error) { }
             root.classList.remove('deck-show-elsewhere');
-            if (!destroyed) { updateLocation(); commandsChanged(); if (!silent) { say('The slide show has ended.'); } }
+            if (!destroyed) { updateLocation(); commandsChanged(); if (!silent) { say(T('slides.notice.showEnded')); } }
         }
         async function openRemoteShow(fromSlide) {
             var P = H.presentation;
@@ -1339,13 +1364,13 @@
                 if (remoteShow !== mine) { return; }
                 remoteShow = null; clearTimeout(showStateTimer);
                 root.classList.remove('deck-show-elsewhere');
-                if (!destroyed) { updateLocation(); commandsChanged(); say('The slide show\'s window closed, so the show has ended.'); }
+                if (!destroyed) { updateLocation(); commandsChanged(); say(T('slides.notice.showWindowClosed')); }
             };
             root.classList.add('deck-show-elsewhere');
             sendShowState(true);
             if (settings.presenterOnPresent && path) { presenterWindow(); }
             updateLocation();
-            say('The slide show is in a window of its own.');
+            say(T('slides.notice.showElsewhere'));
             return true;
         }
         /* The show's own page (show=1): nothing but the deck it is sent,
@@ -1353,7 +1378,7 @@
            deck of its own and saves nothing. */
         function becomeShow() {
             presenterRole = { slide: 0, step: 0, started: Date.now(), show: true };
-            document.title = 'Slide Show \u00b7 Slides';
+            document.title = T('slides.show.title') + ' \u00b7 ' + T('slides.app');
             if (detachLive) { detachLive(); detachLive = null; } if (snap) { snap.leave(); snap = null; }
             root.classList.add('deck-show-mode', 'deck-showing');
             el.main.hidden = true;
@@ -1373,7 +1398,7 @@
                 if (fault) { var anchor = document.createElement('span'); waiting.appendChild(anchor); window.yavcUtil.notice(anchor, text, true); } else { waiting.textContent = text; }
             }
             root.appendChild(waiting);
-            if (port && typeof port.postMessage === 'function') { tell('The show is waiting for the deck.'); } else { tell('This page shows a deck that the application sends it, and none was sent.', true); }
+            if (port && typeof port.postMessage === 'function') { tell(T('slides.show.waiting')); } else { tell(T('slides.show.noDeck'), true); }
             if (!port || typeof port.postMessage !== 'function') { return; }
             var stage = null, show = null, applying = false, drawing = 0, shown = null;
             function post(message) { try { port.postMessage(Object.assign({ v: 1 }, message)); } catch (error) { } }
@@ -1417,14 +1442,14 @@
                     if (show && shown === m.text && path === resource) { if (slide >= 0 && slide < deck.slides.length) { applying = true; try { show.goTo(slide, step); } finally { applying = false; } } return; }
                     path = resource; shown = m.text;
                     deck = parseDeck(m.text);
-                    draw(Number.isInteger(m.slide) ? m.slide : 0, Number.isInteger(m.step) ? Math.max(0, m.step) : 0).catch(function (error) { clear('The deck could not be drawn: ' + error.message, true); });
-                } else if (m.type === 'unavailable') { clear('The deck is too large to send to this window.', true); }
-                else if (m.type === 'end') { drawing++; clear('The show has ended.'); }
+                    draw(Number.isInteger(m.slide) ? m.slide : 0, Number.isInteger(m.step) ? Math.max(0, m.step) : 0).catch(function (error) { clear(T('slides.show.drawFailed', { reason: error.message }), true); });
+                } else if (m.type === 'unavailable') { clear(T('slides.show.tooLarge'), true); }
+                else if (m.type === 'end') { drawing++; clear(T('slides.show.ended')); }
                 else if (!show) { return; }
                 else if (m.type === 'at' && Number.isInteger(m.slide) && m.slide >= 0 && m.slide < deck.slides.length && Number.isInteger(m.step) && m.step >= 0) { applying = true; try { show.goTo(m.slide, m.step); } finally { applying = false; } }
                 else if (m.type === 'advance' && (m.direction === 'next' || m.direction === 'previous')) { if (m.direction === 'next') { show.next(); } else { show.prev(); } }
             };
-            port.onclose = function () { drawing++; clear('The show has ended.'); };
+            port.onclose = function () { drawing++; clear(T('slides.show.ended')); };
             window.addEventListener('resize', function () { if (stage) { fitShow(stage); } }, { signal: styleLifetime.signal });
             post({ type: 'ready' });
             commandsChanged();
@@ -1432,7 +1457,7 @@
         function onFullscreenChange() {if(document.fullscreenElement===root){showFullscreenOwned=true;return;}if(!document.fullscreenElement && showFullscreenOwned){showFullscreenOwned=false;if(presenting && !presenterRole)leave();}}
         document.addEventListener('fullscreenchange', onFullscreenChange);
         function presenterWindow() {
-            if (!path) { say('Save the deck first, so the presenter window can open it.'); return; }
+            if (!path) { say(T('slides.notice.savePresenterFirst')); return; }
             /* The presenter opens on this page's own origin, since the show
                and the presenter follow each other over a BroadcastChannel,
                which never crosses origins, and the deck's file is kept
@@ -1441,10 +1466,10 @@
             var token=presenterIdentity(),url;
             if(presenterPages())url=new URL(H.presentation.presenterURL({application:'slides',resource:path,channel:token}),location.href);
             else if(!resources && opts.host!=='window'){url=new URL(location.pathname,location.origin);url.search='?file='+encodeURIComponent(path)+'&presenter=1&presenter-channel='+encodeURIComponent(token);}
-            else{say('This host does not provide a presenter page.',true);return false;}
-            if(url.origin!==location.origin){say('The presenter page must use this application\'s origin.',true);return false;}
+            else{say(T('slides.error.noPresenterPage'),true);return false;}
+            if(url.origin!==location.origin){say(T('slides.error.presenterOrigin'),true);return false;}
             var popup=null;try{popup=window.open(url.href, 'yavc-presenter-' + token, 'popup,width=960,height=600');}catch(error){} // check-ignore(window-open-noopener): the site's own page on this origin; the name lets a second press reuse the window
-            if(!popup)say('The browser blocked the presenter window. Allow popups for this site, then choose Presenter Window again.',true);
+            if(!popup)say(T('slides.error.presenterBlocked'),true);
             return !!popup;
 
             channel = channelFor();
@@ -1456,20 +1481,20 @@
         var clockTimer = 0;
         function becomePresenter() {
             presenterRole = { slide: 0, step: 0, started: Date.now() };
-            document.title='Presenter \u00b7 '+tabTitle(tab())+' \u00b7 Slides';
+            document.title=T('slides.presenter.title')+' \u00b7 '+tabTitle(tab())+' \u00b7 '+T('slides.app');
             if(detachLive){detachLive();detachLive=null;}if(snap){snap.leave();snap=null;}
             root.classList.add('deck-presenter-mode');
             el.main.hidden = true;
             root.querySelector('.deck-toolbar-slot').hidden = true;
             root.querySelector('[data-role="status"]').hidden = true;
             el.presenter.hidden = false;
-            el.presenter.innerHTML = '<div class="deck-pv-top"><div class="deck-pv-now"><div class="deck-stage" data-role="pv-now"></div></div><div class="deck-pv-side"><div class="deck-pv-clock" data-role="pv-clock"></div><div class="deck-pv-next"><p class="deck-pv-label">Next</p><div class="deck-stage" data-role="pv-next"></div></div></div></div><div class="deck-pv-notes" data-role="pv-notes"></div><p class="deck-pv-help">Arrows, Space, Page Up and Down move the show from here as well. <span data-role="pv-count"></span></p>';
+            el.presenter.innerHTML = '<div class="deck-pv-top"><div class="deck-pv-now"><div class="deck-stage" data-role="pv-now"></div></div><div class="deck-pv-side"><div class="deck-pv-clock" data-role="pv-clock"></div><div class="deck-pv-next"><p class="deck-pv-label">' + esc(T('slides.presenter.next')) + '</p><div class="deck-stage" data-role="pv-next"></div></div></div></div><div class="deck-pv-notes" data-role="pv-notes"></div><p class="deck-pv-help">' + esc(T('slides.presenter.help')) + ' <span data-role="pv-count"></span></p>';
             channel = channelFor();
             function drawPV() {
                 var i = presenterRole.slide, now = q('[data-role="pv-now"]'), nxt = q('[data-role="pv-next"]');
                 function one(stage, s) {
                     stage.innerHTML = '';
-                    if (!s) { stage.innerHTML = '<p class="deck-pv-end">End of the deck</p>'; return; }
+                    if (!s) { stage.innerHTML = '<p class="deck-pv-end">' + esc(T('slides.presenter.end')) + '</p>'; return; }
                     var canvas = document.createElement('div'); canvas.className = 'deck-canvas';
                     var section = document.createElement('section'); section.className = 'deck-slide';
                     var body = document.createElement('div'); body.className = 'deck-body doc-page';
@@ -1483,8 +1508,8 @@
                 try { drawIntoQuiet(tmp, deck.slides[i] ? deck.slides[i].text : ''); } catch (err) { }
                 var pvNotes = notesNodes(tmp);
                 if (pvNotes.childNodes.length) { q('[data-role="pv-notes"]').replaceChildren(pvNotes); }
-                else { var none = document.createElement('p'); none.className = 'deck-pv-none'; none.textContent = 'No notes for this slide.'; q('[data-role="pv-notes"]').replaceChildren(none); }
-                q('[data-role="pv-count"]').textContent = 'Slide ' + (i + 1) + ' of ' + deck.slides.length + '.';
+                else { var none = document.createElement('p'); none.className = 'deck-pv-none'; none.textContent = T('slides.presenter.noNotes'); q('[data-role="pv-notes"]').replaceChildren(none); }
+                q('[data-role="pv-count"]').textContent = T('slides.presenter.count', { n: i + 1, count: deck.slides.length });
                 installStyle();
             }
             function tick() {
@@ -1497,7 +1522,7 @@
                 channel.onmessage = function (e) {
                     var m = e.data || {};
                     if(m.type==='state' && typeof m.text==='string' && m.text.length<=2097152){deck=parseDeck(m.text);presenterRole.slide=Math.max(0,Math.min(deck.slides.length-1,Number.isInteger(m.slide)?m.slide:0));presenterRole.step=Number.isInteger(m.step)?Math.max(0,m.step):0;drawPV();}
-                    else if(m.type==='unavailable')say('The live deck is too large for presenter synchronization. The saved deck remains visible.',true);
+                    else if(m.type==='unavailable')say(T('slides.error.presenterTooLarge'),true);
                     else if (m.type === 'at' && Number.isInteger(m.slide) && m.slide>=0 && m.slide<deck.slides.length && Number.isInteger(m.step) && m.step>=0) { presenterRole.slide = m.slide; presenterRole.step = m.step; drawPV(); }
                 };
                 channel.postMessage({type:'ready'});
@@ -1540,7 +1565,7 @@
         async function captureExport() {
             if (pageActive()) { await page.sync(); }
             var captured = deck, text = fullText();
-            function unchanged() { if (destroyed || deck !== captured || fullText() !== text) { throw new Error('The deck changed during export. Export it again.'); } }
+            function unchanged() { if (destroyed || deck !== captured || fullText() !== text) { throw new Error(T('slides.error.changedDuringExport')); } }
             await deckEngine(); await installStyle(); unchanged(); return unchanged;
         }
 
@@ -1565,27 +1590,27 @@
                \3C is the same character to CSS. */
             pudlCSS = pudlCSS.replace(/</g, '\\3C ');
             css = css.replace(/</g, '\\3C ');
-            var html = '<!doctype html>\n<html lang="' + esc(deck.front.lang || 'en') + '" data-theme="' + esc(theme) + '">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + esc(deck.front.title || 'A deck') + '</title>\n' +
+            var html = '<!doctype html>\n<html lang="' + esc(deck.front.lang || 'en') + '" data-theme="' + esc(theme) + '">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + esc(deck.front.title || T('slides.export.title')) + '</title>\n' +
                 '<style>\n' + pudlCSS + '\n' + css + '\nhtml, body { margin: 0; height: 100%; background: var(--bg); }\n.deck-export { position: fixed; inset: 0; }\n</style>\n</head>\n<body class="deck deck-showing">\n' +
-                '<div class="deck-show deck-export" tabindex="0" role="region" aria-label="' + esc(deck.front.title || 'The deck') + '">' + stage.innerHTML + '</div>\n<script>\n' + js + '\nyavcPresent.start(document.querySelector(".deck-show"));\n</script>\n</body>\n</html>\n';
+                '<div class="deck-show deck-export" tabindex="0" role="region" aria-label="' + esc(deck.front.title || T('slides.export.region')) + '">' + stage.innerHTML + '</div>\n<script>\n' + js + '\nyavcPresent.start(document.querySelector(".deck-show"));\n</script>\n</body>\n</html>\n';
             var name = (deck.front.title || 'deck').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck';
             return { name: name + '.html', html: html };
         }
         async function exportHTML() {
             var page = await exportPage();
             window.yavcUtil.download(page.name, new Blob([page.html], { type: 'text/html' }));
-            say('Downloaded ' + page.name + '.');
+            say(T('slides.notice.downloaded', { name: page.name }));
         }
         /* === PowerPoint and PDF (export-pptx.js, export-pdf.js, import-pptx.js) === */
 
         function officeContext() {
-            return { deck: deck, settingsOf: function (slide) { return currentMacroEngine().exportPreview(slide.text).slideSettings; }, titleOf: function (slide, i) { return 'Slide ' + (i + 1); }, notesOf: function (text) {
+            return { t: T, deck: deck, settingsOf: function (slide) { return currentMacroEngine().exportPreview(slide.text).slideSettings; }, titleOf: function (slide, i) { return T('slides.slideN', { n: i + 1 }); }, notesOf: function (text) {
                 var box = document.createElement('div'); box.append(window.yavcHTML.fragment(currentMacroEngine().exportPreview(text).blocks.map(function (b) { return b.html; }).join('')));
                 return Array.from(box.querySelectorAll('.sc-notes')).map(function (n) { var label = n.querySelector('.sc-notes-label'); if (label) { label.remove(); } return n.textContent; }).join('\n');
             }, drawInto: function (target, text) { drawInto(target, text, true, true); }, buildShow: buildShow, sizeOf: sizeOf, loadScript: loadScript, here: HERE, stamp: STAMP, deckCSS: deckCSS };
         }
         function fileStem() { return (deck.front.title || 'deck').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck'; }
-        function download(name, blob) { window.yavcUtil.download(name, blob); say('Downloaded ' + name + '.'); }
+        function download(name, blob) { window.yavcUtil.download(name, blob); say(T('slides.notice.downloaded', { name: name })); }
         async function pptxBlob() {
             var unchanged = await captureExport();
             await loadScript(HERE + 'export-pptx.js' + STAMP);
@@ -1599,15 +1624,15 @@
             unchanged(); var bytes = await window.yavcSlidesPdf.build(ctx, progress); unchanged(); return bytes;
         }
         async function exportPPTX() {
-            say('Writing the PowerPoint file…');
+            say(T('slides.export.writingPptx'));
             try { download(fileStem() + '.pptx', await pptxBlob()); }
-            catch (err) { say('The PowerPoint file could not be written: ' + err.message, true); }
+            catch (err) { say(T('slides.error.pptxFailed', { reason: err.message }), true); }
         }
         async function exportPDF() {
             try {
-                var bytes = await pdfBytes(function (n, of) { say('Drawing slide ' + n + ' of ' + of + '…'); });
+                var bytes = await pdfBytes(function (n, of) { say(T('slides.export.drawingSlide', { n: n, count: of })); });
                 download(fileStem() + '.pdf', new Blob([bytes], { type: 'application/pdf' }));
-            } catch (err) { say('The PDF could not be written: ' + err.message, true); }
+            } catch (err) { say(T('slides.error.pdfFailed', { reason: err.message }), true); }
         }
         async function importPPTXBuffer(buffer, name,showReport) {
             var owner=tab(),stillCurrent=function(){return !destroyed&&tab()===owner;};
@@ -1616,7 +1641,7 @@
             if(!stillCurrent())return false;
             await loadScript(window.yavcMdEditor.here+'office-input.js'+window.yavcMdEditor.stamp);
             if(!stillCurrent())return false;
-            if(showReport!==false&&!await window.yavcOfficeInput.report({title:'PowerPoint Import Report',root:root,signal:styleLifetime.signal,current:stillCurrent,summary:'The native copy contains '+got.slides+' slide(s) and '+got.pictures+' image(s). The original PowerPoint file stays unchanged.',messages:got.report}))return false;
+            if(showReport!==false&&!await window.yavcOfficeInput.report({title:T('slides.import.reportTitle'),root:root,signal:styleLifetime.signal,current:stillCurrent,summary:T('slides.import.summary',{slides:got.slides,pictures:got.pictures}),messages:got.report}))return false;
             var routed = await routeDocument('load', {text: got.text},stillCurrent); if (routed) return got;
             if(!stillCurrent())return false;
             var imported=await openInTab(got.text,null,undefined,stillCurrent);if(!imported)return false;
@@ -1624,18 +1649,18 @@
             if(tab()===imported){modified=true;stash();}
             commandsChanged();
             announce();
-            say('Imported ' + (name || 'the file') + ': ' + got.slides + ' slide(s) and '+got.pictures+' embedded image(s). Save As keeps the native copy.');
+            say(T('slides.import.done', { name: name || T('slides.import.theFile'), slides: got.slides, pictures: got.pictures }));
             return got;
         }
         async function importPPTX() {
             var owner=tab(),K=window.yavcMdEditor;await loadScript(K.here+'office-input.js'+K.stamp);
             var site=H.fs&&H.fs.site?await H.fs.site():null;
-            var chosen=await window.yavcOfficeInput.pick({title:'Import PowerPoint',extension:'.pptx',root:root,signal:styleLifetime.signal,current:function(){return !destroyed&&tab()===owner;},browser:site&&site.FB,fs:site&&site.F,bytes:H.contentBytes});
+            var chosen=await window.yavcOfficeInput.pick({title:T('slides.import.title'),extension:'.pptx',root:root,signal:styleLifetime.signal,current:function(){return !destroyed&&tab()===owner;},browser:site&&site.FB,fs:site&&site.F,bytes:H.contentBytes});
             if(chosen)return importPPTXBuffer(chosen.buffer,chosen.name);
         }
         async function printDeck() {
             var unchanged;
-            try { unchanged = await captureExport(); } catch (err) { say('The deck could not be printed: ' + err.message, true); return; }
+            try { unchanged = await captureExport(); } catch (err) { say(T('slides.error.printFailed', { reason: err.message }), true); return; }
             var box = document.createElement('div');
             box.className = 'deck-print';
             buildShow(box);
@@ -1643,7 +1668,7 @@
             document.body.classList.add('deck-printing');
             function done() { box.remove(); document.body.classList.remove('deck-printing'); window.removeEventListener('afterprint', done); }
             window.addEventListener('afterprint', done);
-            setTimeout(function () { try { unchanged(); window.print(); } catch (err) { say('The deck could not be printed: ' + err.message, true); } finally { setTimeout(done, 1000); } }, 300);
+            setTimeout(function () { try { unchanged(); window.print(); } catch (err) { say(T('slides.error.printFailed', { reason: err.message }), true); } finally { setTimeout(done, 1000); } }, 300);
         }
 
         /* === Snapshots and continuity =================================== */
@@ -1683,7 +1708,7 @@
             cm.focus();
         }
         /* What the deck adds to the kit's Insert menu and / menu. */
-        var DECK_INSERTS = [{ id: 'insert-notes', label: 'Speaker Notes', words: 'notes speaker', markdown: '{{notes}}\nWhat to say.\n{{/notes}}' }];
+        function deckInserts() { return [{ id: 'insert-notes', label: T('slides.insert.notes'), words: T('slides.insert.notesWords'), markdown: '{{notes}}\n' + T('slides.insert.notesText') + '\n{{/notes}}' }]; }
         function editCtx() {
             return {
                 identity: current, signal: styleLifetime.signal, readOnly: readOnly,
@@ -1705,7 +1730,7 @@
             try {
                 await searchLoading; if (destroyed || owner !== deck) return;
                 if (!slideSearch) slideSearch = window.yavcSlideSearch.attach({
-                    deck: function () { return deck; }, current: current, source: function () { return cm; }, text: fullText,
+                    t: T, deck: function () { return deck; }, current: current, source: function () { return cm; }, text: fullText,
                     alive: function () { return !destroyed; }, readOnly: readOnly, say: say, place: q('[data-role="find-place"]'), go: function (index) { return goTo(index, true); },
                     textPane: async function () { var owner = deck; if (pageActive()) await page.sync(); if (destroyed || deck !== owner) return; if (mode === 'visual') await setMode('split'); await makeCM(); },
                     replace: function (edits) {
@@ -1745,51 +1770,51 @@
             if(presenterRole)return [];
             var ready = !!md, s = current(), st = settingsOf(s);
             var table = [
-                cmd('new-deck', 'New Deck', 'file', newDeck),
-                cmd('open', 'Open…', 'folder', open, { shortcut: 'Mod+O' }),
-                cmd('save', 'Save', 'yavc-save', save, { shortcut: 'Mod+S', disabled: function () { return !ready; } }),
-                cmd('save-as', 'Save As…', 'yavc-save-as', saveAs, { disabled: function () { return !!(resources && !resources.canSaveAs()); } }),
-                cmd('find', 'Find and Replace…', 'search', openFind, { shortcut: window.yavcUtil.shortcut('Mod-f'), bind: false, disabled: function () { return !ready; } }),
-                cmd('undo', 'Undo', 'yavc-undo', function () { return changeHistory('undo'); }, { shortcut: window.yavcUtil.shortcut('Mod-z'), bind: false, disabled: function () { return !canDeckHistory('undo'); } }),
-                cmd('redo', 'Redo', 'yavc-redo', function () { return changeHistory('redo'); }, { shortcut: window.yavcUtil.shortcut('Mod-y'), bind: false, disabled: function () { return !canDeckHistory('redo'); } }),
-                cmd('edit-whole', 'Edit the Whole Deck in the Editor', 'pencil', editWhole, { disabled: function () { return !path; } }),
-                cmd('export-html', 'Download as a Page', 'download', exportHTML),
-                cmd('export-pptx', 'Download as PowerPoint', 'download', exportPPTX, { disabled: function () { return !ready; } }),
-                cmd('export-pdf', 'Download as PDF', 'download', exportPDF, { disabled: function () { return !ready; } }),
-                cmd('import-pptx', 'Import from PowerPoint…', 'upload', importPPTX, { disabled: function () { return !ready; } }),
-                cmd('print', 'Print…', 'yavc-print', printDeck),
-                cmd('slide-new', 'New Slide', 'plus', null, { items: LAYOUTS.map(function (l) { return { id: 'slide-new-' + l[0], label: l[1], run: function () { return addSlide(l[0]); } }; }) }),
-                cmd('slide-duplicate', 'Duplicate Slide', 'copy', duplicateSlide),
-                cmd('slide-delete', 'Delete Slide', null, deleteSlide, { danger: true, disabled: function () { return deck.slides.length <= 1; } }),
-                cmd('slide-prev', 'Previous Slide', 'back', function () { goTo(at - 1); }, { shortcut: 'PageUp', disabled: function () { return at === 0; } }),
-                cmd('slide-next', 'Next Slide', 'forward', function () { goTo(at + 1); }, { shortcut: 'PageDown', disabled: function () { return at >= deck.slides.length - 1; } }),
-                cmd('slide-up', 'Move Slide Up', 'arrow-up', function () { return moveSlide(-1); }, { disabled: function () { return at === 0; } }),
-                cmd('slide-down', 'Move Slide Down', 'arrow-down', function () { return moveSlide(1); }, { disabled: function () { return at >= deck.slides.length - 1; } }),
-                { id: 'layout', label: 'Layout', glyph: 'board', current: function () { var f = LAYOUTS.find(function (x) { return x[0] === (st.layout || 'content'); }); return f ? f[1] : null; },
-                    items: LAYOUTS.map(function (l) { return { id: 'layout-' + l[0], label: l[1], choice: 'deck-layout', value: l[0], checked: function () { return (settingsOf(current()).layout || 'content') === l[0]; }, run: function () { return updateSlideSettings({layout:l[0]}); } }; }) },
-                cmd('reveal', 'Reveal Points One by One', 'list', function () { return updateSlideSettings({reveal:settingsOf(current()).reveal === 'steps' ? null : 'steps'}); }, { checked: function () { return settingsOf(current()).reveal === 'steps'; } }),
-                cmd('slide-colours', 'Slide Colors…', 'colour', slideColours),
-                cmd('deck-colours', 'Deck Colors…', 'colour', deckColours),
-                cmd('deck-stylesheet', 'Stylesheet File…', 'file', function () {
-                    askText('Deck Stylesheet', 'Stylesheet File', function () { return deck.front.stylesheet || ''; },false,{browse:true,accept:'.css',maxBytes:256*1024,help:'Leave empty to use the deck theme.'}).then(function (v) { if (v != null) { setFront('stylesheet', v.trim()); } });
+                cmd('new-deck', T('cmd.newDeck'), 'file', newDeck),
+                cmd('open', T('cmd.open'), 'folder', open, { shortcut: 'Mod+O' }),
+                cmd('save', T('cmd.save'), 'yavc-save', save, { shortcut: 'Mod+S', disabled: function () { return !ready; } }),
+                cmd('save-as', T('cmd.saveAs'), 'yavc-save-as', saveAs, { disabled: function () { return !!(resources && !resources.canSaveAs()); } }),
+                cmd('find', T('cmd.find'), 'search', openFind, { shortcut: window.yavcUtil.shortcut('Mod-f'), bind: false, disabled: function () { return !ready; } }),
+                cmd('undo', T('cmd.undo'), 'yavc-undo', function () { return changeHistory('undo'); }, { shortcut: window.yavcUtil.shortcut('Mod-z'), bind: false, disabled: function () { return !canDeckHistory('undo'); } }),
+                cmd('redo', T('cmd.redo'), 'yavc-redo', function () { return changeHistory('redo'); }, { shortcut: window.yavcUtil.shortcut('Mod-y'), bind: false, disabled: function () { return !canDeckHistory('redo'); } }),
+                cmd('edit-whole', T('cmd.editWhole'), 'pencil', editWhole, { disabled: function () { return !path; } }),
+                cmd('export-html', T('cmd.exportHtml'), 'download', exportHTML),
+                cmd('export-pptx', T('cmd.exportPptx'), 'download', exportPPTX, { disabled: function () { return !ready; } }),
+                cmd('export-pdf', T('cmd.exportPdf'), 'download', exportPDF, { disabled: function () { return !ready; } }),
+                cmd('import-pptx', T('cmd.importPptx'), 'upload', importPPTX, { disabled: function () { return !ready; } }),
+                cmd('print', T('cmd.print'), 'yavc-print', printDeck),
+                cmd('slide-new', T('cmd.slideNew'), 'plus', null, { items: layouts().map(function (l) { return { id: 'slide-new-' + l[0], label: l[1], run: function () { return addSlide(l[0]); } }; }) }),
+                cmd('slide-duplicate', T('cmd.slideDuplicate'), 'copy', duplicateSlide),
+                cmd('slide-delete', T('cmd.slideDelete'), null, deleteSlide, { danger: true, disabled: function () { return deck.slides.length <= 1; } }),
+                cmd('slide-prev', T('cmd.slidePrev'), 'back', function () { goTo(at - 1); }, { shortcut: 'PageUp', disabled: function () { return at === 0; } }),
+                cmd('slide-next', T('cmd.slideNext'), 'forward', function () { goTo(at + 1); }, { shortcut: 'PageDown', disabled: function () { return at >= deck.slides.length - 1; } }),
+                cmd('slide-up', T('cmd.slideUp'), 'arrow-up', function () { return moveSlide(-1); }, { disabled: function () { return at === 0; } }),
+                cmd('slide-down', T('cmd.slideDown'), 'arrow-down', function () { return moveSlide(1); }, { disabled: function () { return at >= deck.slides.length - 1; } }),
+                { id: 'layout', label: T('cmd.layout'), glyph: 'board', current: function () { var f = layouts().find(function (x) { return x[0] === (st.layout || 'content'); }); return f ? f[1] : null; },
+                    items: layouts().map(function (l) { return { id: 'layout-' + l[0], label: l[1], choice: 'deck-layout', value: l[0], checked: function () { return (settingsOf(current()).layout || 'content') === l[0]; }, run: function () { return updateSlideSettings({layout:l[0]}); } }; }) },
+                cmd('reveal', T('cmd.reveal'), 'list', function () { return updateSlideSettings({reveal:settingsOf(current()).reveal === 'steps' ? null : 'steps'}); }, { checked: function () { return settingsOf(current()).reveal === 'steps'; } }),
+                cmd('slide-colours', T('cmd.slideColours'), 'colour', slideColours),
+                cmd('deck-colours', T('cmd.deckColours'), 'colour', deckColours),
+                cmd('deck-stylesheet', T('cmd.deckStylesheet'), 'file', function () {
+                    askText(T('slides.stylesheet.title'), T('slides.stylesheet.label'), function () { return deck.front.stylesheet || ''; },false,{browse:true,accept:'.css',maxBytes:256*1024,help:T('slides.stylesheet.help')}).then(function (v) { if (v != null) { setFront('stylesheet', v.trim()); } });
                 }),
-                cmd('deck-style-block', 'Edit Style Blocks…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B' }),
-                cmd('custom-shortcodes', 'Custom Shortcodes…', 'code', editDefinitions),
-                cmd('deck-shared-stylesheet', 'Edit Shared Stylesheet…', 'file', function () { return editStyles(true); }, {
+                cmd('deck-style-block', T('cmd.deckStyleBlock'), 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B' }),
+                cmd('custom-shortcodes', T('cmd.customShortcodes'), 'code', editDefinitions),
+                cmd('deck-shared-stylesheet', T('cmd.deckSharedStylesheet'), 'file', function () { return editStyles(true); }, {
                     disabled: function () { return !(H.fs && H.fs.writeText && window.yavcStyleTools && /^~\/.+\.css$/i.test(deck.front.stylesheet ? resolveReference(deck.front.stylesheet, 'stylesheet') : '')); },
-                    reason: 'Choose a home-folder CSS file in Stylesheet File first. This host also needs a writable file service.' }),
-                cmd('slide-class', 'Slide Style…', 'tag', slideClasses),
-                cmd('styles-help', 'Styling a Deck', 'info', function () { window.open(publicOrigin() + '/slides-styles', '_blank', 'noopener'); }),
-                cmd('background-image', 'Background Picture…', 'image', function () { askText('Background Picture', 'Picture File or URL', function () { return settingsOf(current()).image || ''; }, true,{browse:true,accept:'.png,.jpg,.jpeg,.gif,.webp,.svg',help:'Leave empty to remove the background picture.'}).then(function (v) { if (v != null) { return updateSlideSettings({image:v.trim()}); } }); }),
-                { id: 'slide-transition', label: 'Transition', items: TRANSITIONS.map(function (t) { return { id: 'slide-transition-' + t[0], label: t[1], choice: 'deck-slide-transition', value: t[0], checked: function () { return (settingsOf(current()).transition || deck.front.transition || 'fade') === t[0]; }, run: function () { return updateSlideSettings({transition:t[0] === (deck.front.transition || 'fade') ? null : t[0]}); } }; }) },
-                cmd('deck-title', 'Properties…', 'tag', async function () {
+                    reason: T('slides.stylesheet.sharedReason') }),
+                cmd('slide-class', T('cmd.slideClass'), 'tag', slideClasses),
+                cmd('styles-help', T('cmd.stylesHelp'), 'info', function () { window.open(publicOrigin() + '/slides-styles', '_blank', 'noopener'); }),
+                cmd('background-image', T('cmd.backgroundImage'), 'image', function () { askText(T('slides.background.title'), T('slides.background.label'), function () { return settingsOf(current()).image || ''; }, true,{browse:true,accept:'.png,.jpg,.jpeg,.gif,.webp,.svg',help:T('slides.background.help')}).then(function (v) { if (v != null) { return updateSlideSettings({image:v.trim()}); } }); }),
+                { id: 'slide-transition', label: T('cmd.slideTransition'), items: transitions().map(function (t) { return { id: 'slide-transition-' + t[0], label: t[1], choice: 'deck-slide-transition', value: t[0], checked: function () { return (settingsOf(current()).transition || deck.front.transition || 'fade') === t[0]; }, run: function () { return updateSlideSettings({transition:t[0] === (deck.front.transition || 'fade') ? null : t[0]}); } }; }) },
+                cmd('deck-title', T('cmd.deckTitle'), 'tag', async function () {
                     if (!ENGINE || !await settleForDialog(false)) { return; }
                     var guard = dialogGuard(false);
                     serializeDeck(deck);
                     var front = deck.frontProblem ? { problem: deck.frontProblem } : ENGINE.front(deck.frontText || '');
                     kit().then(function (k) {
-                        return k.askProperties(front, { title: 'Deck Properties', current: guard.current, signal: guard.signal, hidden: DECK_KEYS, hiddenWhere: 'in the Deck menu',
-                            hiddenNote: 'The theme, slide size, transition, colors and stylesheet are set from the Deck menu.' });
+                        return k.askProperties(front, { title: T('slides.properties.title'), current: guard.current, signal: guard.signal, hidden: DECK_KEYS, hiddenWhere: T('slides.properties.hiddenWhere'),
+                            hiddenNote: T('slides.properties.hiddenNote') });
                     }).then(function (r) {
                         if (!r || !r.order.length || !guard.current()) { return; }
                         var res;
@@ -1798,24 +1823,24 @@
                         frontChanged();
                     }).finally(guard.release);
                 }),
-                { id: 'theme', label: 'Theme', glyph: 'theme', current: function () { var f = THEMES.find(function (x) { return x[0] === deck.front.theme; }); return f ? f[1] : null; },
-                    items: THEMES.map(function (t) { return { id: 'theme-' + t[0], label: t[1], choice: 'deck-theme', value: t[0], checked: function () { return (deck.front.theme || 'plain') === t[0]; }, run: function () { return updateDeckSettings({theme:t[0]}); } }; }) },
-                { id: 'size', label: 'Slide Size', items: SIZES.map(function (t) { return { id: 'size-' + t[0].replace(':', '-'), label: t[1], choice: 'deck-size', value: t[0], checked: function () { return (deck.front.size || '16:9') === t[0]; }, run: function () { return updateDeckSettings({size:t[0]}); } }; }) },
-                { id: 'deck-transition', label: 'Transition for Every Slide', items: TRANSITIONS.map(function (t) { return { id: 'deck-transition-' + t[0], label: t[1], choice: 'deck-transition', value: t[0], checked: function () { return (deck.front.transition || 'fade') === t[0]; }, run: function () { return updateDeckSettings({transition:t[0]}); } }; }) },
-                cmd('present', 'Present from the Start', 'play', function () { return present(0); }, { shortcut: 'Mod+Enter', disabled: function () { return !ready || !!presenting || startingShow; } }),
-                cmd('present-here', 'Present from This Slide', 'forward', function () { return present(at); }, { shortcut: 'Mod+Shift+Enter', disabled: function () { return !ready || !!presenting || startingShow; } }),
-                cmd('leave', 'Leave the Show', 'stop', function () { if (remoteShow) { endRemoteShow(); return; } return leave(); }, { hidden: function () { return !presenting && !remoteShow; } }),
-                cmd('presenter', 'Presenter Window', 'new-window', presenterWindow, { disabled: function () { return !path || !presenterHost(); }, reason: !presenterHost()?'This host does not provide presenter windows.':'Save this deck in this browser before opening the presenter window.' }),
-                cmd('presenter-auto', 'Always Show Presenter Window', null, function () { settings.presenterOnPresent = !settings.presenterOnPresent; keepSetting('presenterOnPresent', settings.presenterOnPresent); commandsChanged(); }, { checked: function () { return !!settings.presenterOnPresent; } }),
-                cmd('toggle-film', 'Show the Filmstrip', 'panel', function () { settings.filmstrip = !settings.filmstrip; el.film.hidden = !settings.filmstrip; keepSetting('filmstrip', settings.filmstrip); fit(); commandsChanged(); }, { checked: function () { return settings.filmstrip; } }),
-                { id: 'dock', label: 'Canvas', glyph: 'dock', current: function () { var d = DOCKS.find(function (x) { return x[0] === settings.dock; }); return d ? d[1] : null; },
-                    items: DOCKS.map(function (d) { return { id: 'dock-' + d[0], label: d[1], choice: 'deck-dock', value: d[0], checked: function () { return settings.dock === d[0]; }, run: function () { setDock(d[0]); } }; }) }
+                { id: 'theme', label: T('cmd.theme'), glyph: 'theme', current: function () { var f = themes().find(function (x) { return x[0] === deck.front.theme; }); return f ? f[1] : null; },
+                    items: themes().map(function (t) { return { id: 'theme-' + t[0], label: t[1], choice: 'deck-theme', value: t[0], checked: function () { return (deck.front.theme || 'plain') === t[0]; }, run: function () { return updateDeckSettings({theme:t[0]}); } }; }) },
+                { id: 'size', label: T('cmd.size'), items: sizes().map(function (t) { return { id: 'size-' + t[0].replace(':', '-'), label: t[1], choice: 'deck-size', value: t[0], checked: function () { return (deck.front.size || '16:9') === t[0]; }, run: function () { return updateDeckSettings({size:t[0]}); } }; }) },
+                { id: 'deck-transition', label: T('cmd.deckTransition'), items: transitions().map(function (t) { return { id: 'deck-transition-' + t[0], label: t[1], choice: 'deck-transition', value: t[0], checked: function () { return (deck.front.transition || 'fade') === t[0]; }, run: function () { return updateDeckSettings({transition:t[0]}); } }; }) },
+                cmd('present', T('cmd.present'), 'play', function () { return present(0); }, { shortcut: 'Mod+Enter', disabled: function () { return !ready || !!presenting || startingShow; } }),
+                cmd('present-here', T('cmd.presentHere'), 'forward', function () { return present(at); }, { shortcut: 'Mod+Shift+Enter', disabled: function () { return !ready || !!presenting || startingShow; } }),
+                cmd('leave', T('cmd.leave'), 'stop', function () { if (remoteShow) { endRemoteShow(); return; } return leave(); }, { hidden: function () { return !presenting && !remoteShow; } }),
+                cmd('presenter', T('cmd.presenter'), 'new-window', presenterWindow, { disabled: function () { return !path || !presenterHost(); }, reason: !presenterHost()?T('slides.reason.noPresenterHost'):T('slides.reason.saveForPresenter') }),
+                cmd('presenter-auto', T('cmd.presenterAuto'), null, function () { settings.presenterOnPresent = !settings.presenterOnPresent; keepSetting('presenterOnPresent', settings.presenterOnPresent); commandsChanged(); }, { checked: function () { return !!settings.presenterOnPresent; } }),
+                cmd('toggle-film', T('cmd.toggleFilm'), 'panel', function () { settings.filmstrip = !settings.filmstrip; el.film.hidden = !settings.filmstrip; keepSetting('filmstrip', settings.filmstrip); fit(); commandsChanged(); }, { checked: function () { return settings.filmstrip; } }),
+                { id: 'dock', label: T('cmd.dock'), glyph: 'dock', current: function () { var d = docks().find(function (x) { return x[0] === settings.dock; }); return d ? d[1] : null; },
+                    items: docks().map(function (d) { return { id: 'dock-' + d[0], label: d[1], choice: 'deck-dock', value: d[0], checked: function () { return settings.dock === d[0]; }, run: function () { setDock(d[0]); } }; }) }
             ];
-            if (window.yavcMdEditor) { table = table.concat(window.yavcMdEditor.commands(editCtx(), DECK_INSERTS.concat(customInserts()))); }
-            [['visual', 'Visual'], ['text', 'Text'], ['split', 'Split']].forEach(function (v) {
-                table.push({ id: 'view-' + v[0], label: v[1], choice: 'deck-view', choiceLabel: 'View', value: v[0], checked: function () { return mode === v[0]; }, run: function () { setMode(v[0]); } });
+            if (window.yavcMdEditor) { table = table.concat(window.yavcMdEditor.commands(editCtx(), deckInserts().concat(customInserts()))); }
+            [['visual', T('view.visual')], ['text', T('view.text')], ['split', T('view.split')]].forEach(function (v) {
+                table.push({ id: 'view-' + v[0], label: v[1], choice: 'deck-view', choiceLabel: T('menu.view'), value: v[0], checked: function () { return mode === v[0]; }, run: function () { setMode(v[0]); } });
             });
-            table = table.concat(editing() ? editing().commands() : [], commonToolbar ? commonToolbar.commands() : [], [{ id: 'view-mode', label: 'View', glyph: 'panel', toolbarChoice: 'deck-view', toolbarPriority: 50, items: ['view-visual', 'view-text', 'view-split'] }]);
+            table = table.concat(editing() ? editing().commands() : [], commonToolbar ? commonToolbar.commands() : [], [{ id: 'view-mode', label: T('menu.view'), glyph: 'panel', toolbarChoice: 'deck-view', toolbarPriority: 50, items: ['view-visual', 'view-text', 'view-split'] }]);
             var navigation = /^(new-deck|open|save-as|find|copy|select-all|edit-whole|export-.+|import-pptx|print|slide-prev|slide-next|present|present-here|presenter|presenter-.+|show-.+|leave|view-.+|dock|dock-.+|toggle-film|styles-help|common-toolbar-.+)$/;
             function guard(row) {
                 if (!row || typeof row !== 'object') return row;
@@ -1824,11 +1849,11 @@
                 if (row.id === 'save') {
                     var saveDisabled = row.disabled;
                     result.disabled = function () { return !canSave() || (typeof saveDisabled === 'function' ? saveDisabled() : !!saveDisabled); };
-                    result.reason = 'This deck is read-only or its recovered revision no longer matches. Use Save As.';
+                    result.reason = T('slides.reason.saveReadOnly');
                 } else if (row.id && !navigation.test(row.id)) {
                     var disabled = row.disabled, run = row.run;
                     result.disabled = function () { return !!presenting || readOnly() || (typeof disabled === 'function' ? disabled() : !!disabled); };
-                    result.reason = presenting ? 'Leave the show before editing this deck.' : readOnly() ? 'This deck is read-only.' : row.reason;
+                    result.reason = presenting ? T('slides.error.leaveShow') : readOnly() ? T('slides.reason.readOnly') : row.reason;
                     if (run) result.run = function () { requireEditable();if(row.id==='undo' || row.id==='redo')return run.apply(this,arguments);var h=deckHistory();if(h)h.boundary();try{return Promise.resolve(run.apply(this,arguments)).finally(function(){if(h)h.boundary();});}catch(error){if(h)h.boundary();throw error;} };
                 }
                 return result;
@@ -1837,12 +1862,12 @@
         }
         function toolbars() {
             if (commonToolbar) { return []; }
-            return [{ label: 'Slides', ribbon: 'hide', groups: [
-                { label: 'File', glyph: 'file', priority: 3, items: ['new-deck', 'open', 'save'] },
-                { label: 'Slide', glyph: 'panel', priority: 4, items: ['slide-new', 'slide-duplicate', 'slide-delete', 'slide-up', 'slide-down'] },
-                { label: 'Format', glyph: 'bold', priority: 2, items: ['layout', 'style', 'bold', 'italic', 'underline', 'strike', 'code', 'link', 'color', 'bullets', 'numbers', 'insert', 'table', 'box'] },
-                { label: 'Show', glyph: 'play', priority: 5, items: ['present', 'presenter'] },
-                { label: 'View', glyph: 'panel', priority: 1, end: true, items: [{ choice: 'deck-view' }, 'dock', 'toggle-film'] }
+            return [{ label: T('slides.app'), ribbon: 'hide', groups: [
+                { label: T('menu.file'), glyph: 'file', priority: 3, items: ['new-deck', 'open', 'save'] },
+                { label: T('menu.slide'), glyph: 'panel', priority: 4, items: ['slide-new', 'slide-duplicate', 'slide-delete', 'slide-up', 'slide-down'] },
+                { label: T('menu.format'), glyph: 'bold', priority: 2, items: ['layout', 'style', 'bold', 'italic', 'underline', 'strike', 'code', 'link', 'color', 'bullets', 'numbers', 'insert', 'table', 'box'] },
+                { label: T('menu.show'), glyph: 'play', priority: 5, items: ['present', 'presenter'] },
+                { label: T('menu.view'), glyph: 'panel', priority: 1, end: true, items: [{ choice: 'deck-view' }, 'dock', 'toggle-film'] }
             ] }];
         }
         /* Slides' help is a page of the site, /help/slides, which the
@@ -1850,14 +1875,14 @@
            only the styling reference. */
         function menus() {
             return { titles: [
-                { label: 'Slides', glyph: 'document', items: H.identity ? H.identity(root, []) : [] },
-                { id: 'file', label: 'File', glyph: 'file', items: ['new-deck', 'open', 'import-pptx', 'save', 'save-as', '-', 'edit-whole', '-', 'export-pptx', 'export-pdf', 'export-html', 'print'] },
-                { id: 'edit', label: 'Edit', glyph: 'pencil', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'select-all', '-', 'find'] },
-                { id: 'slide', label: 'Slide', glyph: 'panel', items: ['slide-new', 'slide-duplicate', 'slide-delete', '-', 'slide-prev', 'slide-next', '-', 'slide-up', 'slide-down', '-', 'layout', 'reveal', 'slide-colours', 'slide-class', 'background-image', 'slide-transition'] },
-                { id: 'insert', label: 'Insert', glyph: 'plus', items: ['link', 'insert', 'table', 'box'] },
-                { id: 'format', label: 'Format', glyph: 'paragraph', items: window.yavcMdEditor ? window.yavcMdEditor.MENU.format.filter(function (id) { return ['link', 'insert', 'table', 'box'].indexOf(id) < 0; }).filter(function (id, i, ids) { return id !== '-' || (i > 0 && i < ids.length - 1 && ids[i - 1] !== '-'); }) : [] },
-                { id: 'deck', label: 'Deck', glyph: 'gear', items: ['deck-title', 'theme', 'deck-colours', '-', 'deck-stylesheet', 'deck-style-block', 'deck-shared-stylesheet', 'custom-shortcodes', '-', 'size', 'deck-transition'] },
-                { id: 'show', label: 'Show', glyph: 'play', items: ['present', 'present-here', 'leave', '-', 'presenter', 'presenter-auto'] }
+                { label: T('slides.app'), glyph: 'document', items: H.identity ? H.identity(root, []) : [] },
+                { id: 'file', label: T('menu.file'), glyph: 'file', items: ['new-deck', 'open', 'import-pptx', 'save', 'save-as', '-', 'edit-whole', '-', 'export-pptx', 'export-pdf', 'export-html', 'print'] },
+                { id: 'edit', label: T('menu.edit'), glyph: 'pencil', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'select-all', '-', 'find'] },
+                { id: 'slide', label: T('menu.slide'), glyph: 'panel', items: ['slide-new', 'slide-duplicate', 'slide-delete', '-', 'slide-prev', 'slide-next', '-', 'slide-up', 'slide-down', '-', 'layout', 'reveal', 'slide-colours', 'slide-class', 'background-image', 'slide-transition'] },
+                { id: 'insert', label: T('menu.insert'), glyph: 'plus', items: ['link', 'insert', 'table', 'box'] },
+                { id: 'format', label: T('menu.format'), glyph: 'paragraph', items: window.yavcMdEditor ? window.yavcMdEditor.MENU.format.filter(function (id) { return ['link', 'insert', 'table', 'box'].indexOf(id) < 0; }).filter(function (id, i, ids) { return id !== '-' || (i > 0 && i < ids.length - 1 && ids[i - 1] !== '-'); }) : [] },
+                { id: 'deck', label: T('menu.deck'), glyph: 'gear', items: ['deck-title', 'theme', 'deck-colours', '-', 'deck-stylesheet', 'deck-style-block', 'deck-shared-stylesheet', 'custom-shortcodes', '-', 'size', 'deck-transition'] },
+                { id: 'show', label: T('menu.show'), glyph: 'play', items: ['present', 'present-here', 'leave', '-', 'presenter', 'presenter-auto'] }
             ], into: { view: ['view-visual', 'view-text', 'view-split', '-', 'dock', 'toggle-film'].concat(commonToolbar ? ['-', 'common-toolbar-show', 'common-toolbar-customize'] : []), help: ['styles-help'] } };
         }
         /* Right-clicks (PUDL's pudl:contextmenu): a slide in the filmstrip
@@ -1907,6 +1932,9 @@
         /* === Start ===================================================== */
 
         var booted = (async function () {
+            await i18nReady; if (destroyed) { return; }
+            relabel();
+            if (!tabs.length && !modified) { deck = parseDeck(newDeckText()); }
             await loadScript(HERE + 'history.js' + STAMP);
             await loadScript(HERE + 'present.js' + STAMP);
             md = await engine();
@@ -1922,9 +1950,9 @@
             if (destroyed) return;
             if (resourceSession) { resources = resourceSession.client; recovery = resourceSession.recovery; }
             restoring = true;
-            if (H.snapshot) snap = H.snapshot.join(root, takeSnapshot, { validate: resourceSession ? resourceSession.validate : function (value) { if (value && value.version === 2) throw new Error('This recovery snapshot requires its resource host. Its saved copy has been retained.'); } });
+            if (H.snapshot) snap = H.snapshot.join(root, takeSnapshot, { validate: resourceSession ? resourceSession.validate : function (value) { if (value && value.version === 2) throw new Error(T('slides.error.recoveryHost')); } });
             recoveryKept = snap && snap.kept;
-            if (resources && (!snap || typeof snap.flush !== 'function')) { if (snap) snap.leave(); snap = null; throw new Error('Resource editing requires recovery write acknowledgement.'); }
+            if (resources && (!snap || typeof snap.flush !== 'function')) { if (snap) snap.leave(); snap = null; throw new Error(T('slides.error.recoveryAck')); }
             /* Decks parsed before the engine came read their front matter now. */
             if (deck.frontUnread) { takeFront(deck, deck.frontText); }
             tabs.forEach(function (t) { if (t.deck && t.deck.frontUnread) { takeFront(t.deck, t.deck.frontText); } });
@@ -1958,31 +1986,31 @@
             }
             var startExisted=tabs.some(function (t) {return t.path===file;});
             if (file) { await openPath(file, parseInt(start.get('slide') || '1', 10)).catch(function (err) { say(err.message, true); return false; }); }
-            if (!tabs.length) { await load(NEW_DECK, null); }
+            if (!tabs.length) { await load(newDeckText(), null); }
             restoring = false;
             listenForPresenter();
             var stored=H.config && H.config.stored ? await H.config.stored('slides') : {};
             if(destroyed)return;
             var initial=start.get('view') || (startExisted && kept && kept.mode) || (['visual','text','split'].includes(stored.view) ? stored.view : start.get('initial-view')) || settings.view;
             await setMode(initial,false);
-            if (tabs.some(function (t) { return !!t.conflict; })) say('Some recovered drafts no longer match their original revision. Use Save As to preserve a copy.', 'warn');
+            if (tabs.some(function (t) { return !!t.conflict; })) say(T('slides.notice.recoveredDrafts'), 'warn');
             if (start.get('present')) { present(parseInt(start.get('slide') || '1', 10) - 1); }
             documentReady = true;
             if (documentWindows && documentWindows.mode(root) === 'single' && tabs.length > 1) {
                 var oldTabs = tabs.slice(), front = tab(), split = await documentWindows.split(root, 'slides', takeSnapshot());
                 split.moved.forEach(function (i) { var at = tabs.indexOf(oldTabs[i]); if (at >= 0) tabs.splice(at, 1); });
                 active = -1; await activateTab(tabs.indexOf(front)); if (snap) snap.flush();
-                if (split.error) say('Some recovered documents remain together. ' + split.error, true);
+                if (split.error) say(T('slides.error.recoveredTogether', { reason: split.error }), true);
             }
             announce();
-        })().catch(function (err) { startupFailed=true;if (!destroyed) { root.innerHTML = '<div class="notice danger" role="alert"><div class="notice-content"><p class="notice-title">Slides could not start</p><p class="notice-body">' + esc(err.message) + '</p></div></div>'; } });
+        })().catch(function (err) { startupFailed=true;if (!destroyed) { root.innerHTML = '<div class="notice danger" role="alert"><div class="notice-content"><p class="notice-title">' + esc(T('slides.error.startFailed')) + '</p><p class="notice-body">' + esc(err.message) + '</p></div></div>'; } });
 
         /* === The live actions ============================================ */
 
         function slideNo(i) {
             if (i == null) { return at; }
             i = Math.floor(Number(i));
-            if (!(i >= 1 && i <= deck.slides.length)) { throw new Error('there is no slide ' + i + '; the deck has ' + deck.slides.length); }
+            if (!(i >= 1 && i <= deck.slides.length)) { throw new Error(T('slides.error.noSuchSlide', { n: i, count: deck.slides.length })); }
             return i - 1;
         }
         function deckView() {
@@ -2075,7 +2103,7 @@
                 if (err) { throw new Error('could not save: ' + err); }
                 modified = false;
                 if(tab())tab().savedText=fullText();
-                say('Saved ' + path + '.');
+                say(T('slides.notice.saved', { name: path }));
                 announce();
                 commandsChanged();
                 return { output: { path: path } };
@@ -2098,7 +2126,7 @@
                 if(!(await prepareStructure()))throw new Error('The deck changed. Try again.');
                 var after = input.after == null ? at + 1 : Math.floor(Number(input.after));
                 if (!(after >= 0 && after <= deck.slides.length)) { throw new Error('after must be from 0 to ' + deck.slides.length); }
-                var text = input.text != null ? String(input.text) : (NEW_SLIDE[input.layout] || NEW_SLIDE.content);
+                var starters = newSlides(), text = input.text != null ? String(input.text) : (starters[input.layout] || starters.content);
                 deck.slides.splice(after, 0, { text: text });
                 modified = true;
                 drawFilm();
@@ -2210,7 +2238,7 @@
             } finally { receivingDocument = false; } }, flush: function () { return !!snap && snap.flush(); }
         });
         var detachLive = window.pudlApplets && window.pudlApplets.attach ? window.pudlApplets.attach('yavc.slides', liveActions) : null;
-        var commonToolbar = H.commandToolbar ? H.commandToolbar.attach(root, { app: 'slides', label: 'Slides', table: commandTable,
+        var commonToolbar = H.commandToolbar ? H.commandToolbar.attach(root, { app: 'slides', label: T('slides.app'), table: commandTable,
             defaults: ['save', '-', 'undo', 'redo', '-', 'slide-new', 'slide-duplicate', 'layout', '-', 'style', 'bold', 'italic', 'link', '-', 'present', 'presenter', 'view-mode'] }) : null;
 
         return {
@@ -2236,6 +2264,7 @@
                 abortOwnedDialogs(false); if (slideSearch) slideSearch.reset();
                 styleLifetime.abort();
                 if (detachLive) { detachLive(); }
+                if (i18nStop) { i18nStop(); }
                 styleRevision++; if (deckStyle) { deckStyle.destroy(); } slideStyles.forEach(function (controller) { controller.destroy(); });
                 styledSections.clear();
                 if (sheetWatch) { sheetWatch(); }

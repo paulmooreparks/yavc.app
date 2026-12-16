@@ -12,6 +12,8 @@
    ctx: { deck, settingsOf, titleOf, drawInto, sizeOf, loadScript, here, stamp } */
 (function () {
     'use strict';
+    /* The words a person reads come from the applet's catalog; slides.js hands its translator to the context (ctx.t). */
+    var T = function (key) { return key; };
     if (window.yavcSlidesPptx) { return; }
 
     var THEMES = {
@@ -78,7 +80,7 @@
                 }
                 if (cls.contains('sc-video')) {
                     var f = el.querySelector('iframe');
-                    items.push({ kind: 'video', url: f ? f.getAttribute('src') : '', title: f ? f.getAttribute('title') : 'Video' });
+                    items.push({ kind: 'video', url: f ? f.getAttribute('src') : '', title: f ? f.getAttribute('title') : T('slides.export.video') });
                     return;
                 }
                 if (/^h[1-6]$/.test(tag)) { items.push({ kind: 'heading', level: +tag[1], runs: runsOf(el) }); return; }
@@ -116,7 +118,7 @@
                     walk(body, listLevel);
                     return;
                 }
-                if (el.hasAttribute('data-applet')) { items.push({ kind: 'para', runs: [{ text: '[' + (el.getAttribute('aria-label') || el.getAttribute('data-applet') || 'applet') + ']', italic: true }] }); return; }
+                if (el.hasAttribute('data-applet')) { items.push({ kind: 'para', runs: [{ text: '[' + (el.getAttribute('aria-label') || el.getAttribute('data-applet') || T('slides.export.applet')) + ']', italic: true }] }); return; }
                 walk(el, listLevel);
             });
         }
@@ -166,6 +168,7 @@
 
     function tableCount(items) { return items.reduce(function (count, item) { return count + (item.kind === 'table' ? 1 : item.kind === 'columns' ? item.columns.reduce(function (sum, col) { return sum + tableCount(col); }, 0) : 0); }, 0); }
     async function build(ctx) {
+        if (ctx.t) { T = ctx.t; }
         await ctx.loadScript(ctx.here + 'vendor/pptxgenjs-4.0.1/pptxgen.bundle.js' + ctx.stamp);
         var PptxGenJS = window.PptxGenJS;
         var deck = ctx.deck, wide = deck.front.size !== '4:3';
@@ -216,7 +219,7 @@
             var twoCols = layout === 'two-column' || rest.some(function (it) { return it.kind === 'columns'; });
             var master = layout === 'title' ? 'TITLE' : layout === 'section' ? 'SECTION' : layout === 'quote' ? 'QUOTE' : twoCols ? 'TWO' : layout === 'blank' && !heading ? 'BLANK' : 'CONTENT';
             var expectedTables = tableCount(items), writtenTables = 0;
-            var tableProblem = 'Slide ' + (i + 1) + ': the ' + layout + ' layout cannot write every table in PowerPoint.';
+            var tableProblem = T('slides.error.pptxTable', { n: i + 1, layout: layout });
             if (expectedTables && (master === 'TITLE' || master === 'SECTION' || master === 'QUOTE')) { throw new Error(tableProblem); }
             var slide = pptx.addSlide({ masterName: master });
             var bg = colourOf(st.background);
