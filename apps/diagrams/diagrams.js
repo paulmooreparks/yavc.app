@@ -181,7 +181,6 @@
             if (own.get('file')) { start = own; }
         }
         root.classList.add('dg', 'dg-' + (opts.fit === 'fill' ? 'fill' : 'flow'));
-        relabelAll();
         root.tabIndex = -1;
         root.innerHTML =
             '<div class="dg-toolbar-slot" data-toolbar-slot></div>' +
@@ -1015,6 +1014,7 @@
             SIDE_CHOICES.push([chosenSides.join(','), chosenSides.map(function (side) { return side.charAt(0).toUpperCase() + side.slice(1); }).join(', ')]);
         }
         SIDE_CHOICES = SIDE_CHOICES.slice(0, 3).concat(SIDE_CHOICES.slice(3).sort(function (a, b) { return a[0].split(',').length - b[0].split(',').length; }));
+        relabelAll();
         /* Padding for each side and a radius for each corner (docs/canvas-extension.md)
            are four numbers in one property, so each is a group of four fields under
            the single value it takes the place of. A group is closed until a person
@@ -3087,6 +3087,7 @@
             if (early !== null) { inner.setState(early); }
             return Promise.resolve(inner.ready).then(function () { if (!disposed && opts.commandsChanged) { opts.commandsChanged(); } });
         });
+        ready.catch(function (err) { console.error('diagrams start', err); });
         return {
             ready: ready,
             state: function () { return inner ? inner.state() : String((opts && opts.state) || ''); },
