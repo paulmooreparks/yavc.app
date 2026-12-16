@@ -128,6 +128,13 @@
                     : Object.prototype.hasOwnProperty.call(english, key) && typeof english[key] === 'string' && english[key] !== '' ? english[key] : String(key);
                 return format(raw, vars, tag, 0);
             },
+            /* Every message whose key starts with prefix, as a plain map of key to message with its {placeholders} left in,
+               for a shared module (the dialogs, the command toolbar) that fills them itself. */
+            section: function (prefix) {
+                var out = {};
+                [english, overlay].forEach(function (map) { Object.keys(map).forEach(function (k) { if (k.indexOf(prefix) === 0 && typeof map[k] === 'string' && map[k] !== '') out[k] = map[k]; }); });
+                return out;
+            },
             has: function (key) { return Object.prototype.hasOwnProperty.call(overlay, key) || Object.prototype.hasOwnProperty.call(english, key); },
             /* The window's language tag, and the tag dates and numbers use. */
             locale: function () { return tag; },
@@ -160,7 +167,7 @@
        in its own catalog, and the kit reads them through t(), which asks the
        newest translator still alive. */
     function shared(key, vars) { return live.length ? live[live.length - 1].t(key, vars) : String(key); }
-    var api = Object.freeze({ create: create, t: shared, format: function (message, vars, tag) { return format(String(message), vars, tag || 'en-US', 0); } });
+    var api = Object.freeze({ create: create, t: shared, any: function () { return live.length > 0; }, format: function (message, vars, tag) { return format(String(message), vars, tag || 'en-US', 0); } });
     if (typeof module === 'object' && module.exports) module.exports = api;
     else global.yavcI18n = api;
 })(typeof window === 'undefined' ? globalThis : window);
