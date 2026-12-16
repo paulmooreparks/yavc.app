@@ -82,7 +82,7 @@
         var chosen = selected.map(function (s) { return node(doc, s.id); });
         /* A selected group is one unit, including any selected descendants. */
         var units = chosen.filter(function (n) { return !chosen.some(function (g) { return g.type === 'group' && inside(n, g); }); });
-        if (units.length < (req.op === 'align' ? 2 : 3)) { throw new Error(tr('diagrams.canvas.independent', { count: req.op === 'align' ? 2 : 3 }, 'Choose {count} independent nodes or groups.')); }
+        if (units.length < (req.op === 'align' ? 2 : 3)) { throw new Error(req.op === 'align' ? tr('diagrams.canvas.independentTwo', null, 'Choose two independent nodes or groups.') : tr('diagrams.canvas.independentThree', null, 'Choose three independent nodes or groups.')); }
         var positions = new Map(), axis, size;
         if (req.op === 'align') {
             var modes = { left: ['x', 'width', 0], center: ['x', 'width', 0.5], right: ['x', 'width', 1], top: ['y', 'height', 0], middle: ['y', 'height', 0.5], bottom: ['y', 'height', 1] };
