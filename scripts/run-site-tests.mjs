@@ -17,7 +17,7 @@
 // folder. SITE_ENGINE is the browser (default chromium), SITE_JOBS how many tests run at once (default 2), SITE_TIMEOUT the seconds
 // one test may take (default 600), SITE_LOGS where each test's full output is kept. Without SITE_LOGS every run writes to a new
 // folder under the temporary folder's yavc-site-test-logs, which is deleted when every test passed and kept when one failed, so the
-// first log of a failure is never lost. Playwright must be resolvable, by NODE_PATH or by an install beside the repository.
+// first log of a failure is never lost. Only the newest ten failed runs are kept there. Playwright must be resolvable, by NODE_PATH or by an install beside the repository.
 //
 // Nothing the runner starts may outlive it (Paul's rule of 16 December 2026, after left-over test servers made his PC unusable).
 // Every server and test process is recorded by PID when it starts, and its whole process tree is killed when it is done, on a
@@ -42,7 +42,16 @@ if (!['chromium', 'firefox', 'webkit'].includes(engine)) { console.error('SITE_E
 const jobs = Math.max(1, Number(process.env.SITE_JOBS || 2));
 const limit = Number(process.env.SITE_TIMEOUT || 600) * 1000;
 const ownLogs = !process.env.SITE_LOGS;
-const logs = process.env.SITE_LOGS || join(tmpdir(), 'yavc-site-test-logs', new Date().toISOString().replace(/[:.]/g, '-') + '-' + engine + '-' + process.pid);
+const logHome = join(tmpdir(), 'yavc-site-test-logs');
+const logs = process.env.SITE_LOGS || join(logHome, new Date().toISOString().replace(/[:.]/g, '-') + '-' + engine + '-' + process.pid);
+/* The runner's own log folder keeps the logs of the newest ten failed runs and no more (the Software Director's bound, 16 December
+   2026). A passing run deletes its own folder, so every folder left is a failure, and the names begin with the time the run started. */
+const keptFailures = 10;
+function pruneLogs() {
+    let runs = [];
+    try { runs = readdirSync(logHome, { withFileTypes: true }).filter(e => e.isDirectory() && /^\d{4}-\d{2}-\d{2}T/.test(e.name)).map(e => e.name).sort(); } catch { return; }
+    for (const name of runs.slice(0, Math.max(0, runs.length - keptFailures))) { rmSync(join(logHome, name), { recursive: true, force: true }); }
+}
 
 /* Every child the runner has started and not yet seen killed, by PID. */
 const live = new Set();
@@ -180,5 +189,9 @@ await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
 const failed = results.filter(r => r.status !== 'pass');
 console.log('\n' + (results.length - failed.length) + ' of ' + results.length + ' site tests passed in ' + engine + '.' + (skipped.length ? ' ' + skipped.length + ' set aside.' : ''));
 if (args.includes('--all')) { console.log('PASSING:\n' + results.filter(r => r.status === 'pass').map(r => r.name).sort().join('\n')); }
-if (failed.length) { console.log('FAILED: ' + failed.map(r => r.name).join(', ') + '\nLogs kept: ' + logs); process.exit(1); }
+if (failed.length) {
+    console.log('FAILED: ' + failed.map(r => r.name).join(', ') + '\nLogs kept: ' + logs);
+    if (ownLogs) { pruneLogs(); }
+    process.exit(1);
+}
 if (ownLogs) { rmSync(logs, { recursive: true, force: true }); }
