@@ -19,8 +19,20 @@
     /* Every word a person reads comes from locales/en.json, or the language of the window, through the shared helper
        (apps/content-kit/i18n.js). T(key, vars) gives the message with {name} placeholders filled; the helper is ready
        (its English catalog loaded) before init runs, so T never returns an empty string. */
-    var i18n = null;
+    var i18n = null, i18nLoad = null;
     function T(key, vars) { return i18n.t(key, vars); }
+    /* The translator is made once, when the first diagram is mounted: the helper script, then this applet's locales folder (or the host's catalog). */
+    function i18nReady() {
+        if (!i18nLoad) {
+            i18nLoad = Promise.all([loadScript(versioned(asset('content-kit/i18n.js'))), loadScript(versioned(asset('diagram-kit/tr.js')))]).then(function () {
+                i18n = window.yavcI18n.create({ app: 'diagrams', dir: new URL('locales/', packageBase).href });
+                window.yavcDiagramsT = function (key, vars) { return i18n.t(key, vars); };
+                return i18n.ready;
+            });
+            i18nLoad.catch(function () { i18nLoad = null; });
+        }
+        return i18nLoad;
+    }
 
     /* The shared parts, each loaded once: the editing kit (CodeMirror, its
        theme and Mermaid), the colouring for D2 and Mermaid, and the D2
@@ -140,7 +152,7 @@
 
     var count = 0;
 
-    function init(root, opts) {
+    function mount(root, opts) {
         opts = opts || {};
         var n = ++count, H = window.pudlHost || {};
         if (H.contentResources && H.snapshot && (H.snapshot.version !== 2 || typeof H.snapshot.join !== 'function')) throw new Error('This resource host needs snapshot version 2 before it can restore diagrams.');
@@ -169,6 +181,7 @@
             if (own.get('file')) { start = own; }
         }
         root.classList.add('dg', 'dg-' + (opts.fit === 'fill' ? 'fill' : 'flow'));
+        relabelAll();
         root.tabIndex = -1;
         root.innerHTML =
             '<div class="dg-toolbar-slot" data-toolbar-slot></div>' +
@@ -180,7 +193,7 @@
                   '<div class="dg-body split" data-role="body" data-split-pane="first">' +
                     '<div class="dg-stage split-pane" data-role="stage" tabindex="0" role="region" aria-label="' + esc(T('diagrams.stage.label')) + '" aria-describedby="dg-keys-' + n + '"><div class="dg-canvas" data-role="canvas"></div></div>' +
                     '<div class="split-handle dg-inspector-split" aria-label="' + esc(T('diagrams.inspector.resize')) + '" data-split-min="176"></div>' +
-                    '<aside class="dg-inspector split-pane" data-role="inspector" aria-label="' + esc(T('diagrams.inspector.label')) + '" hidden></aside>' +
+                    '<aside class="dg-inspector split-pane" data-role="inspector" aria-label="' + esc(T('diagrams.inspector.region')) + '" hidden></aside>' +
                   '</div>' +
                   '</div>' +
                   '<p class="dg-keys visually-hidden" id="dg-keys-' + n + '">' + esc(T('diagrams.stage.keys')) + '</p>' +
@@ -2164,6 +2177,12 @@
            read their labels each time they are asked for, so commandsChanged() is enough to have the host ask again. */
         function onLanguageChanged() {
             if (destroyed) { return; }
+            relabelAll();
+            [['tabs', 'diagrams.tabs.label'], ['outline', 'diagrams.outline.label'], ['stage', 'diagrams.stage.label'], ['inspector-split', 'diagrams.inspector.resize'], ['inspector', 'diagrams.inspector.region'], ['split', 'diagrams.text.resize']].forEach(function (p) {
+                var node = p[0] === 'inspector-split' ? root.querySelector('.dg-inspector-split') : root.querySelector('[data-role="' + p[0] + '"]');
+                if (node) { node.setAttribute('aria-label', T(p[1])); }
+            });
+            try { renderInspector(); } catch (err) { /* the inspector is redrawn on the next selection */ }
             var t = current();
             if (t) { showWhere(t); el.kind.textContent = KIND_NAME[t.kind]; showKeys(t); }
             tabRow();
@@ -3016,6 +3035,7 @@
         var commonToolbar = H.commandToolbar ? H.commandToolbar.attach(root, { app: 'diagrams', get label() { return T('diagrams.title'); }, table: commandTable,
             defaults: ['save', '-', 'undo', 'redo', '-', 'drawing-tool', 'shape-add', 'connect', 'cv-new', 'cv-connect', '-', 'fit', 'cv-pan', 'cv-zoom-in', 'cv-zoom-out', 'view-mode'] }) : null;
 
+        var stopLanguage = i18n.subscribe(onLanguageChanged);
         return {
             ready: booted,
             state: stateString,
@@ -3036,6 +3056,7 @@
             },
             commandTable: commandTable, toolbars: toolbars, menus: menus,
             destroy: function () {
+                stopLanguage();
                 if (unbindDocuments) unbindDocuments();
                 if (commonToolbar) { commonToolbar.destroy(); }
                 destroyed = true;
@@ -3053,6 +3074,27 @@
                 if (snap) { snap.leave(); }
                 unguard();
             }
+        };
+    }
+
+    /* A diagram is mounted once the catalog has arrived, so no word is drawn before its message is known. The host is answered at once with an
+       object that passes each call on to the diagram when there is one. */
+    function init(root, opts) {
+        var inner = null, disposed = false, early = null;
+        var ready = i18nReady().then(function () {
+            if (disposed) { return; }
+            inner = mount(root, opts);
+            if (early !== null) { inner.setState(early); }
+            return Promise.resolve(inner.ready).then(function () { if (!disposed && opts.commandsChanged) { opts.commandsChanged(); } });
+        });
+        return {
+            ready: ready,
+            state: function () { return inner ? inner.state() : String((opts && opts.state) || ''); },
+            setState: function (value) { if (inner) { inner.setState(value); } else { early = value; } },
+            commandTable: function () { return inner ? inner.commandTable() : []; },
+            toolbars: function () { return inner ? inner.toolbars() : []; },
+            menus: function () { return inner ? inner.menus() : { titles: [{ label: 'Diagrams', glyph: 'document', items: [] }], into: {} }; },
+            destroy: function () { disposed = true; if (inner) { inner.destroy(); } }
         };
     }
 
