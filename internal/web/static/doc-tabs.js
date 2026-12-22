@@ -10,6 +10,7 @@
        active: function () { return index; },
        activate: function (i) { … },
        close: function (i) { return promise; }   asks about unsaved changes itself
+       closable: function () { return false to give the tabs no close button, menu entry or close request }   optional
      });
      row.render();   after any change to the documents
 
@@ -22,6 +23,7 @@
 
     function attach(list, host) {
         var win = list.closest('.win[data-win]'), rendered = null;
+        function canClose() { return typeof host.closable !== 'function' || host.closable() !== false; }
         function renderTitle(tab) {
             if (!list.isConnected || !win || !win.contains(list) || !host.application || !window.pudlWindows) { return; }
             var name = tab && tab.name || '', dirty = !!(tab && tab.modified);
@@ -37,13 +39,13 @@
             renderTitle(tabs[active]);
             list.hidden = tabs.length <= 1;
             var had = list.contains(document.activeElement) ? +document.activeElement.getAttribute('data-tab') : -1;
-            var markup = tabs.map(function (t, i) {
+            var closable = canClose(), markup = tabs.map(function (t, i) {
                 var on = i === active;
                 return '<button type="button" role="tab" data-tab="' + i + '" aria-selected="' + on + '" tabindex="' + (on ? '0' : '-1') + '" title="' + esc(t.path || t.name) + '">' +
                     esc(t.name) +
                     (t.note ? '<span class="doc-tab-note">' + esc(t.note) + '</span>' : '') +
                     (t.modified ? '<span class="doc-tab-dirty">unsaved</span>' : '') +
-                    '<span class="doc-tab-close" aria-hidden="true" title="Close"></span></button>';
+                    (closable ? '<span class="doc-tab-close" aria-hidden="true" title="Close"></span>' : '') + '</button>';
             }).join('');
             if (markup === rendered) { return; }
             rendered = markup;
@@ -64,6 +66,7 @@
             if (!b) { return; }
             var i = +b.getAttribute('data-tab'), n = (host.tabs() || []).length;
             e.detail.mark(b);
+            if (!canClose()) { return; }
             e.detail.add([
                 { label: 'Close', glyph: 'close', run: function () { host.close(i); } },
                 { label: 'Close the Others', glyph: 'close-all', disabled: n < 2, run: function () {
@@ -73,6 +76,7 @@
             ]);
         });
         list.addEventListener('pudl:tab-close', function (e) {
+            if (!canClose()) { return; }
             var fromList = list.contains(document.activeElement);
             Promise.resolve(host.close(+e.target.getAttribute('data-tab'))).then(function () {
                 var b = list.querySelector('[aria-selected="true"]');

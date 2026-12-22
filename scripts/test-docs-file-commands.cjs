@@ -1,11 +1,11 @@
 // Copyright 2026 Paul Parks. SPDX-License-Identifier: Apache-2.0
-// The host's file-command settings (docs/editing-settings-contract.md): fileCommands: false takes New, Open, Save As, Export and Print away from Docs, with their keys and the actions
+// The host's file-command settings (docs/editing-settings-contract.md): fileCommands: false takes New, Open, Save As, Export, Print and Close Document away from Docs, with their keys and the actions
 // that do their work, and save: "host" takes Docs' own Save away. export@1, print@1 and the other actions the host calls stay. Against a built content package:
 //   node scripts/test-docs-file-commands.cjs <artifact> [chromium firefox webkit]
 const assert = require('node:assert/strict'), http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path'), pw = require('playwright');
 const artifact = path.resolve(process.argv[2]), prefix = '/independent/content-release/';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const FILE = ['new', 'new-template', 'new-markdown', 'open', 'save-as', 'import-docx', 'export-docx', 'export-pdf', 'print-document'];
+const FILE = ['new', 'new-template', 'new-markdown', 'open', 'save-as', 'import-docx', 'export-docx', 'export-pdf', 'print-document', 'close-document'];
 (async () => {
     const manifest = JSON.parse(await fs.readFile(path.join(artifact, 'manifest.json'), 'utf8')), allowed = new Set(manifest.files.map(f => f.path));
     const server = http.createServer(async (req, res) => {
@@ -31,6 +31,11 @@ const FILE = ['new', 'new-template', 'new-markdown', 'open', 'save-as', 'import-
                         for (const id of FILE) { assert.equal(await exists(id), false, engine + ': ' + id + ' does not exist when the host took the file commands away'); }
                         assert.equal(await exists('save'), true, engine + ': Save is still there');
                         for (const name of ['new', 'open-file', 'new-template']) { const r = await act(name, name === 'open-file' ? { path: 'memory:document.docs.md' } : name === 'new-template' ? { template: 'blank' } : {}); assert.ok(r.error && /file commands/.test(r.error), engine + ': ' + name + ' is refused: ' + JSON.stringify(r)); }
+                        // Close Document is not there either, no tab has a close button, and typed text stays in the editor for the host to save (invented text only).
+                        await p.locator('#document .ProseMirror p').last().click(); await p.keyboard.type('typed words that stay');
+                        assert.equal(await p.locator('#document .doc-tab-close').count(), 0, engine + ': no tab has a close button');
+                        const closed = await act('close'); assert.ok(closed.error && /file commands/.test(closed.error), engine + ': close@1 is refused: ' + JSON.stringify(closed));
+                        assert.ok((await act('document')).ok.text.includes('typed words that stay'), engine + ': the typed text is still in the editor for the host to save');
                         const exported = await act('export', { format: 'docx' }); assert.ok(exported.ok, engine + ': export@1 stays callable: ' + JSON.stringify(exported).slice(0, 200));
                         await p.evaluate(() => { const append = document.body.append.bind(document.body); document.body.append = (...nodes) => { append(...nodes); for (const node of nodes) { if (node.tagName === 'IFRAME') { node.contentWindow.print = () => { window.printed = true; }; } } }; });
                         const printed = await act('print'); assert.ok(printed.ok, engine + ': print@1 stays callable for the host: ' + JSON.stringify(printed).slice(0, 200));
@@ -81,7 +86,11 @@ const FILE = ['new', 'new-template', 'new-markdown', 'open', 'save-as', 'import-
                         assert.doesNotMatch(await warning.innerText(), /Save As|Document\.docs\.md|memory:/);
                         assert.doesNotMatch((await act('save')).error, /Save As/);
                     } else {
-                        for (const id of ['save', 'save-as', 'print-document']) { assert.equal(await exists(id), true, engine + ': ' + id + ' exists with no setting'); }
+                        for (const id of ['save', 'save-as', 'print-document', 'close-document']) { assert.equal(await exists(id), true, engine + ': ' + id + ' exists with no setting'); }
+                        // Without the setting, Close Document works as before: the unchanged document leaves the editor, and the host's text is gone from it.
+                        const before = (await act('document')).ok.text; assert.ok(before.length > 0, engine + ': the document has text');
+                        const closing = await act('close'); assert.ok(closing.ok, engine + ': close@1 is accepted with no setting: ' + JSON.stringify(closing).slice(0, 200));
+                        assert.notEqual((await act('document')).ok.text, before, engine + ': close@1 closed the document with no setting');
                     }
                     assert.deepEqual(errors, [], engine + ': no page errors'); await p.close();
                 }

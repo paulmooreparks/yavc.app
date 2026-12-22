@@ -178,12 +178,12 @@
         var tabs = [], active = -1, untitled = 0;
         var H = window.pudlHost || {}, resourceSession = null, resources = null, recovery = null;
         /* The host's editing settings (docs/editing-settings-contract.md), read once here and used for every editing area for as long as this applet lives. Only a version 1 service whose spellcheck is the boolean false changes anything. */
-        /* fileCommands: false takes away New, Open, Save As, Export and Print, and save: "host" Docs' own Save (docs/editing-settings-contract.md). */
+        /* fileCommands: false takes away New, Open, Save As, Export, Print and Close Document, and save: "host" Docs' own Save (docs/editing-settings-contract.md). */
         var fileCommandsOff = !!(H.editing && H.editing.version === 1 && H.editing.fileCommands === false), saveByHost = !!(H.editing && H.editing.version === 1 && H.editing.save === 'host');
         /* menus (docs/editing-settings-contract.md, "Where the menus are"): "host" leaves Docs' menus to the host's PUDL menu bar; "own" has Docs draw them in its own area; with neither, they are the host's when the page has a PUDL menu bar and Docs' own when it has none, so that Docs always has its menus. A read-only instance has none. */
         var menusSetting = H.editing && H.editing.version === 1 ? H.editing.menus : undefined;
         var ownMenus = isDocs && !readMode && (menusSetting === 'own' || menusSetting !== 'host' && !document.querySelector('[data-menubar]'));
-        var FILE_COMMANDS = ['new', 'new-template', 'new-markdown', 'open', 'open-other', 'save-as', 'save-encoded-copy', 'import-docx', 'export-docx', 'export-pdf'], READ_COMMANDS = ['find', 'toggle-outline', 'copy', 'select-all', 'print-document'];
+        var FILE_COMMANDS = ['new', 'new-template', 'new-markdown', 'open', 'open-other', 'save-as', 'save-encoded-copy', 'import-docx', 'export-docx', 'export-pdf', 'close-document'], READ_COMMANDS = ['find', 'toggle-outline', 'copy', 'select-all', 'print-document'];
         /* Whether a command, and the key bound to it, exists at all in this instance. */
         function commandExists(id) {
             if (fileCommandsOff && (FILE_COMMANDS.indexOf(id) >= 0 || id === 'print-document')) { return false; }
@@ -598,7 +598,9 @@
             tabs: function () { return tabs.map(function (t) { return { name: t.name, path: shownName(t, false) || undefined, modified: dirtyTab(t), note: t.readOnly ? '(read-only)' : '' }; }); },
             active: function () { return active; },
             activate: async function (i) { await activate(i); view.focus(); },
-            close: closeTab
+            close: closeTab,
+            /* With the file commands gone a tab has no Close either: closing is how a document leaves the editor, and the host owns that. */
+            closable: function () { return !fileCommandsOff; }
         }) : null;
         /* What names a document to a person: the name the host gave it, unless the host's documentName says otherwise (false: no name; "resource": the resource's ID). */
         function shownName(t, unsaved) {
@@ -3782,7 +3784,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             });
         }
         if (fileCommandsOff) {
-            ['new@1', 'new-template@1', 'open-file@1'].forEach(function (id) { if (liveActions[id]) { liveActions[id] = async function () { throw new Error('The host has taken the file commands away from this Docs.'); }; } });
+            ['new@1', 'new-template@1', 'open-file@1', 'close@1'].forEach(function (id) { if (liveActions[id]) { liveActions[id] = async function () { throw new Error('The host has taken the file commands away from this Docs.'); }; } });
         }
         Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input, context) {await boot;if(destroyed || startupFailed || !view)throw new Error('This workspace is no longer available.');return handler(input, context);};});
         if (documentWindows) unbindDocuments = documentWindows.bind(root, {
